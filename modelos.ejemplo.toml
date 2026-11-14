@@ -1,0 +1,41 @@
+# Fichero de modelos de Capataz. Copia a ~/.config/capataz/modelos.toml (o a la ruta de $CAPATAZ_MODELOS).
+# Sin este fichero, la oficina arranca en modo demostración, sin IA.
+#
+# Cada [[modelo]] es un servidor con la API de chat compatible con la de OpenAI (POST <url>/chat/completions).
+#   nombre      como lo llama el capataz al repartir
+#   url         base de la API, sin /chat/completions
+#   modelo      identificador del modelo en ese servidor
+#   clave_env   nombre de la variable que guarda la clave. La clave NUNCA se escribe aquí: se lee del entorno o,
+#               si no está, del llavero (secret-tool store servicio capataz variable <NOMBRE>)
+#   para        para qué sirve; el capataz lo lee para decidir a quién manda cada tarea
+#   capataz     true en el que hace de capataz. Si no lo marca ninguno, lo es el primero
+#   precio_entrada, precio_salida   dólares por millón de tokens, para el tope de dinero. Sin precio no cuenta
+#
+# Las url, los identificadores de modelo y los precios son de cada proveedor: cópialos de su documentación.
+#
+# Claude va con tipo = "claude" y sin url (usa el SDK oficial de Anthropic). Admite además
+#   max_tokens  máximo de la respuesta (32000 si no se pone; el pensamiento del modelo también cuenta)
+#   esfuerzo    low, medium, high, xhigh o max; sin ponerlo, el que traiga el modelo
+
+[[modelo]]
+nombre = "local"
+url = "http://127.0.0.1:11434/v1"   # un servidor de modelos en este equipo
+modelo = "CAMBIAR"
+para = "tareas cortas y borradores, sin coste"
+capataz = true
+
+# [[modelo]]
+# nombre = "nube"
+# url = "https://CAMBIAR/v1"
+# modelo = "CAMBIAR"
+# clave_env = "CAPATAZ_CLAVE_NUBE"
+# para = "tareas que piden más cabeza"
+
+# [[modelo]]
+# nombre = "claude"
+# tipo = "claude"
+# modelo = "CAMBIAR"
+# clave_env = "CAPATAZ_CLAVE_CLAUDE"
+# para = "tareas difíciles"
+# precio_entrada = 0   # CAMBIAR
+# precio_salida = 0    # CAMBIAR

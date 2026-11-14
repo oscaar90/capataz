@@ -1,0 +1,27 @@
+[project]
+name = "capataz"
+version = "0.1.0"
+description = "Oficina local de agentes de IA: un capataz afina el encargo, lo reparte y los muñecos trabajan a la vista"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "anthropic>=2.8.0",
+]
+
+[project.scripts]
+capataz = "capataz.cli:principal"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/capataz"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

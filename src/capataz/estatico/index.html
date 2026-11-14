@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capataz</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <section class="sala">
+    <header>
+      <h1>Capataz</h1>
+      <span id="fase" class="chapa">libre</span>
+      <span id="gasto" class="dato"></span>
+      <span id="demo" class="aviso" hidden>Modo demostración, sin IA conectada</span>
+      <button id="abrir-modelos" type="button" class="secundario">Modelos</button>
+    </header>
+    <div class="marco">
+      <canvas id="oficina" aria-label="Oficina con el capataz y los trabajadores"></canvas>
+      <aside id="detalle" hidden>
+        <button id="cerrar-detalle" type="button" aria-label="Cerrar">×</button>
+        <h2 id="detalle-titulo"></h2>
+        <p id="detalle-dato" class="dato"></p>
+        <pre id="detalle-texto"></pre>
+      </aside>
+    </div>
+  </section>
+
+  <section class="chat">
+    <ol id="mensajes" aria-live="polite"></ol>
+    <form id="formulario">
+      <textarea id="texto" rows="3" placeholder="Escribe el encargo para el capataz" required></textarea>
+      <div class="botones">
+        <button id="parar" type="button" class="secundario" disabled>Parar</button>
+        <button id="enviar" type="submit">Enviar</button>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </form>
+  </section>
+</main>
+<dialog id="panel-modelos" aria-labelledby="titulo-modelos">
+  <div class="cabecera">
+    <h2 id="titulo-modelos">Modelos</h2>
+    <button id="cerrar-modelos" type="button" class="equis" aria-label="Cerrar">×</button>
+  </div>
+  <p id="modelos-aviso" class="dato"></p>
+  <ul id="lista-modelos"></ul>
+
+  <form id="form-modelo">
+    <h3 id="form-titulo">Añadir un modelo</h3>
+    <label>Proveedor
+      <select id="m-proveedor"></select>
+    </label>
+    <p id="m-nota" class="dato"></p>
+    <label id="fila-url">Dirección de la API
+      <input id="m-url" type="url" placeholder="https://…/v1">
+    </label>
+    <label id="fila-clave">Clave
+      <input id="m-clave" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <p id="m-clave-estado" class="dato"></p>
+    <label>Modelo
+      <span class="con-boton">
+        <input id="m-modelo" list="m-modelos-lista" required autocomplete="off" spellcheck="false"
+               placeholder="Identificador del modelo en ese proveedor">
+        <button id="m-listar" type="button" class="secundario">Ver los que hay</button>
+      </span>
+    </label>
+    <datalist id="m-modelos-lista"></datalist>
+    <label>Nombre en la oficina
+      <input id="m-nombre" required maxlength="31" autocomplete="off" spellcheck="false"
+             placeholder="Corto y sin espacios. Así lo llama el capataz">
+    </label>
+    <label>Para qué sirve
+      <input id="m-para" maxlength="200" placeholder="El capataz lo lee para decidir a quién manda cada tarea">
+    </label>
+    <div class="pareja">
+      <label>Precio de entrada ($ por millón de tokens)
+        <input id="m-precio-entrada" type="number" min="0" step="any" placeholder="0">
+      </label>
+      <label>Precio de salida ($ por millón de tokens)
+        <input id="m-precio-salida" type="number" min="0" step="any" placeholder="0">
+      </label>
+    </div>
+    <label class="casilla"><input id="m-capataz" type="checkbox"> Hace de capataz</label>
+    <div class="botones">
+      <button id="m-vaciar" type="button" class="secundario">Vaciar</button>
+      <button id="m-guardar" type="submit">Guardar y probar</button>
+    </div>
+    <p id="m-error" class="error" role="alert" hidden></p>
+  </form>
+</dialog>
+<script src="oficina.js"></script>
+<script src="modelos.js"></script>
+</body>
+</html>
