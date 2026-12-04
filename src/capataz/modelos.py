@@ -34,25 +34,31 @@ class Modelo(ABC):
     para: str = ""   # para qué sirve; el capataz lo lee al repartir
     precio_entrada: float = 0   # dólares por millón de tokens. Con 0 la llamada no cuenta para el tope de dinero
     precio_salida: float = 0
+    ve_imagenes: bool = False   # si admite bloques de imagen en los mensajes
 
     def coste(self, r: Respuesta) -> float:
         return (r.tokens_entrada * self.precio_entrada + r.tokens_salida * self.precio_salida) / 1_000_000
 
     @abstractmethod
     async def responder(self, sistema: str, mensajes: list[dict[str, str]]) -> Respuesta:
-        """`mensajes` es la conversación, con `role` (`user` o `assistant`) y `content`."""
+        """`mensajes` es la conversación, con `role` (`user` o `assistant`) y `content`.
+
+        `content` es texto o, si el modelo ve imágenes, una lista de bloques con el formato de la API de Anthropic:
+        `{"type": "text", "text": ...}` e `{"type": "image", "source": {"type": "base64", ...}}`.
+        """
 
 
 class ModeloCompatible(Modelo):
     def __init__(self, nombre: str, url: str, modelo: str, clave: str = "", para: str = "",
                  cliente: httpx.AsyncClient | None = None, segundos: float = 300, precio_entrada: float = 0,
-                 precio_salida: float = 0):
+                 precio_salida: float = 0, imagenes: bool = False):
         self.nombre = nombre
         self.url = url.rstrip("/")
         self.modelo = modelo
         self.para = para
         self.precio_entrada = precio_entrada
         self.precio_salida = precio_salida
+        self.ve_imagenes = imagenes
         self._clave = clave
         self._cliente = cliente or httpx.AsyncClient(timeout=segundos)
 
@@ -60,7 +66,8 @@ class ModeloCompatible(Modelo):
         return f"ModeloCompatible({self.nombre!r}, {self.url!r}, {self.modelo!r})"
 
     async def responder(self, sistema: str, mensajes: list[dict[str, str]]) -> Respuesta:
-        cuerpo = {"model": self.modelo, "messages": [{"role": "system", "content": sistema}, *mensajes]}
+        cuerpo = {"model": self.modelo,
+                  "messages": [{"role": "system", "content": sistema}, *map(_a_compatible, mensajes)]}
         cabeceras = {"Authorization": f"Bearer {self._clave}"} if self._clave else {}
         try:
             r = await self._cliente.post(f"{self.url}/chat/completions", json=cuerpo, headers=cabeceras)
@@ -79,6 +86,29 @@ class ModeloCompatible(Modelo):
         return Respuesta(texto, int(uso.get("prompt_tokens") or 0), int(uso.get("completion_tokens") or 0))
 
 
+def _a_compatible(mensaje: dict) -> dict:
+    """Los bloques de imagen pasan al formato de la API compatible con la de OpenAI."""
+    contenido = mensaje.get("content")
+    if not isinstance(contenido, list):
+        return mensaje
+    bloques = []
+    for b in contenido:
+        if b.get("type") == "image":
+            fuente = b["source"]
+            bloques.append({"type": "image_url",
+                            "image_url": {"url": f"data:{fuente['media_type']};base64,{fuente['data']}"}})
+        else:
+            bloques.append({"type": "text", "text": b.get("text", "")})
+    return {**mensaje, "content": bloques}
+
+
+def texto_de(contenido) -> str:
+    """El texto de un mensaje, venga como cadena o como lista de bloques."""
+    if isinstance(contenido, str):
+        return contenido
+    return "\n".join(b.get("text", "") for b in contenido or [] if b.get("type") == "text")
+
+
 def construir(entrada: Mapping, clave: str = "") -> Modelo:
     """El modelo que describe una entrada del fichero de modelos."""
     nombre = str(entrada["nombre"])
@@ -94,7 +124,8 @@ def construir(entrada: Mapping, clave: str = "") -> Modelo:
                             **({"max_tokens": int(entrada["max_tokens"])} if entrada.get("max_tokens") else {}),
                             esfuerzo=str(entrada.get("esfuerzo", "")))
     if tipo == "compatible":
-        return ModeloCompatible(nombre, str(entrada["url"]), str(entrada["modelo"]), clave, para, **precios)
+        return ModeloCompatible(nombre, str(entrada["url"]), str(entrada["modelo"]), clave, para, **precios,
+                                imagenes=bool(entrada.get("imagenes", False)))
     raise ValueError(f"El modelo {nombre!r} tiene un tipo que no existe: {tipo!r}.")
 
 

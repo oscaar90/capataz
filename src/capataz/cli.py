@@ -10,6 +10,8 @@ import uvicorn
 
 from .demo import ModeloDemo
 from .claves import Claves
+from .capturas import Capturador
+from .lector_web import LectorWeb
 from .oficina import Oficina
 from .registro import Registro
 from .web import crear_app
@@ -42,7 +44,7 @@ def principal() -> None:
         modelos = {"demo": ModeloDemo()}
         print(f"No hay modelos en {ruta}. Arranco en modo demostración, sin IA. Se añaden desde la página.")
     print(f"Oficina en http://127.0.0.1:{args.puerto}")
-    uvicorn.run(crear_app(Oficina(modelos, jefe), modo, registro=registro), host="127.0.0.1", port=args.puerto,
+    uvicorn.run(crear_app(Oficina(modelos, jefe, lector=LectorWeb(), capturador=Capturador()), modo, registro=registro), host="127.0.0.1", port=args.puerto,
                 log_level="warning")
 
 

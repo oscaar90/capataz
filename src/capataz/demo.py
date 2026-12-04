@@ -10,7 +10,7 @@ import asyncio
 import json
 import random
 
-from .modelos import Modelo, Respuesta
+from .modelos import Modelo, Respuesta, texto_de
 
 
 class ModeloDemo(Modelo):
@@ -29,7 +29,7 @@ class ModeloDemo(Modelo):
         fase = sistema.split("]", 1)[0].removeprefix("[fase:")
         if fase == "afinar":
             await self._esperar(0.4)
-            de_la_persona = [m["content"] for m in mensajes if m["role"] == "user"]
+            de_la_persona = [_sin_fuentes(texto_de(m["content"])) for m in mensajes if m["role"] == "user"]
             if len(de_la_persona) == 1:
                 return Respuesta(json.dumps({"preguntas": [
                     "¿Quién lo va a usar y en qué equipo va a correr?",
@@ -54,6 +54,15 @@ class ModeloDemo(Modelo):
             return Respuesta("Entrega de demostración. No hay ningún modelo conectado, así que aquí no hay trabajo "
                              "real, solo el recorrido que haría.")
         await self._esperar(0.4)
-        return Respuesta("Informe de demostración. Las cuatro tareas han hecho su recorrido, pero ninguna ha "
-                         "producido trabajo real porque no hay ningún modelo conectado. Para seguir, conecta uno "
-                         "en el fichero de modelos y repite el encargo.")
+        return Respuesta(json.dumps({"estado": "terminado", "pendientes": [
+            {"quien": "persona", "que": "Conectar un modelo desde el botón Modelos y repetir el encargo."}],
+            "parte": "Informe de demostración. Las cuatro tareas han hecho su recorrido, pero ninguna ha producido "
+                     "trabajo real porque no hay ningún modelo conectado. Para seguir, conecta uno en el fichero de "
+                     "modelos y repite el encargo."}, ensure_ascii=False))
+
+
+def _sin_fuentes(texto: str) -> str:
+    """El mensaje de la persona sin el bloque de fuentes que le añade la oficina."""
+    texto = texto.split("\n\nFuentes del encargo:", 1)[0]
+    texto = texto.removeprefix("Encargo o respuesta de la persona:\n")
+    return texto.split("Nueva petición de la persona:\n")[-1].strip()

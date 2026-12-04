@@ -149,7 +149,7 @@ def test_el_capataz_y_los_trabajadores_saben_lo_que_el_equipo_no_puede_hacer():
         await oficina.esperar()
         sistemas = {f: s for f, s, _ in modelo.llamadas}
         for fase in ("afinar", "planificar", "trabajar"):
-            assert "No navega por internet" in sistemas[fase], fase
+            assert "abrir por tu cuenta otras direcciones" in sistemas[fase], fase
             assert "{limites}" not in sistemas[fase]
 
     asyncio.run(prueba())

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capataz</title>
-<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="estilo.css?v=20261118-1">
 </head>
 <body>
 <main>
@@ -14,6 +14,7 @@
       <span id="fase" class="chapa">libre</span>
       <span id="gasto" class="dato"></span>
       <span id="demo" class="aviso" hidden>Modo demostración, sin IA conectada</span>
+      <button id="abrir-informes" type="button" class="secundario">Informes</button>
       <button id="abrir-modelos" type="button" class="secundario">Modelos</button>
     </header>
     <div class="marco">
@@ -30,7 +31,40 @@
   <section class="chat">
     <ol id="mensajes" aria-live="polite"></ol>
     <form id="formulario">
+      <p id="seguimiento" class="seguimiento" hidden>
+        <span id="seguimiento-texto"></span>
+        <button id="alternar-nuevo" type="button" class="enlace"></button>
+      </p>
       <textarea id="texto" rows="3" placeholder="Escribe el encargo para el capataz" required></textarea>
+      <section class="adjuntos" aria-label="Ficheros de contexto">
+        <div class="selector-ficheros">
+          <label id="elegir-ficheros" class="selector-control secundario">
+            Añadir ficheros
+            <input id="entrada-ficheros" type="file" multiple aria-label="Elegir ficheros">
+          </label>
+          <label id="elegir-carpeta" class="selector-control secundario">
+            Añadir carpeta
+            <input id="entrada-carpeta" type="file" webkitdirectory directory multiple aria-label="Elegir carpeta">
+          </label>
+        </div>
+        <p class="dato">Puedes adjuntar al iniciar el encargo o al responder una pregunta. Al elegir una carpeta, marca
+          solo los ficheros que quieras usar. Se admite texto, PDF con texto seleccionable y DOCX; los PDF escaneados
+          requieren OCR previo. Nada se adjunta hasta confirmarlo. El contenido seleccionado llega a los modelos del
+          equipo; si son externos, sale del equipo. Capataz no guarda los adjuntos en disco.</p>
+        <div id="caja-candidatos" hidden>
+          <label class="filtro-ficheros">Buscar en la selección
+            <input id="filtro-ficheros" type="search" autocomplete="off" placeholder="Nombre o carpeta">
+          </label>
+          <p id="candidatos-aviso" class="dato"></p>
+          <ul id="candidatos-ficheros"></ul>
+          <div class="botones">
+            <button id="confirmar-adjuntos" type="button" class="secundario">Adjuntar marcados</button>
+            <button id="cancelar-adjuntos" type="button" class="secundario">Cerrar</button>
+          </div>
+        </div>
+        <ul id="lista-adjuntos" aria-live="polite"></ul>
+        <p id="error-adjuntos" class="error" role="alert" hidden></p>
+      </section>
       <div class="botones">
         <button id="parar" type="button" class="secundario" disabled>Parar</button>
         <button id="enviar" type="submit">Enviar</button>
@@ -39,6 +73,14 @@
     </form>
   </section>
 </main>
+<dialog id="panel-informes" aria-labelledby="titulo-informes">
+  <div class="cabecera">
+    <h2 id="titulo-informes">Informes de esta sesión</h2>
+    <button id="cerrar-informes" type="button" class="equis" aria-label="Cerrar">×</button>
+  </div>
+  <p class="dato">Viven en la memoria de la oficina hasta que se para. Descarga los que quieras guardar.</p>
+  <ul id="lista-informes"></ul>
+</dialog>
 <dialog id="panel-modelos" aria-labelledby="titulo-modelos">
   <div class="cabecera">
     <h2 id="titulo-modelos">Modelos</h2>
@@ -91,7 +133,7 @@
     <p id="m-error" class="error" role="alert" hidden></p>
   </form>
 </dialog>
-<script src="oficina.js"></script>
+<script src="oficina.js?v=20261118-1"></script>
 <script src="modelos.js"></script>
 </body>
 </html>

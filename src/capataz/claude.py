@@ -16,6 +16,8 @@ MAX_TOKENS = 32000
 
 
 class ModeloClaude(Modelo):
+    ve_imagenes = True   # todos los Claude actuales leen imágenes
+
     def __init__(self, nombre: str, modelo: str, clave: str, para: str = "", precio_entrada: float = 0,
                  precio_salida: float = 0, max_tokens: int = MAX_TOKENS, esfuerzo: str = "",
                  cliente: anthropic.AsyncAnthropic | None = None):

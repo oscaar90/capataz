@@ -13,8 +13,13 @@ capataz, en tiempo real.
 |---|---|
 | Página local con la oficina, el chat con el capataz y los muñecos moviéndose con lo que pasa de verdad | Voz. El encargo va por escrito |
 | El capataz pregunta antes de repartir, con un tope de rondas | Los trabajadores entregan texto. No escriben ficheros ni ejecutan órdenes |
+| Adjuntar texto, PDF con texto seleccionable o DOCX; elegir una carpeta y marcar los ficheros que entran en un encargo | No lee Excel ni archivos comprimidos, no hace OCR y no guarda carpetas como fuentes permanentes |
+| Leer las páginas web cuya dirección completa se escribe en el mensaje, y hasta 8 páginas de ese sitio enlazadas desde ella | Medir la velocidad, ver animaciones o pulsar en la web |
+| Capturas de la página pedida en escritorio y móvil, que ven el capataz y las tareas de diseño | Capturas con JavaScript en este equipo: falta el sandbox de Chromium (ver «Capturas») |
+| Seguir un encargo terminado («recórtalo», «corrige el punto 3») partiendo de lo entregado, y una ronda de corrección automática cuando el capataz ve algo que el equipo puede arreglar | Varias rondas automáticas. Hay una como mucho por petición |
+| Informe de cada encargo en un HTML que se descarga: conversación, reparto, cronograma, cada llamada con su prompt, costes, pendientes y entregas finales | Guardar los encargos en disco. Viven en memoria hasta que se para la oficina |
 | Reparto en tareas con dependencias, en paralelo, y cada tarea al modelo elegido | Subagentes de un trabajador |
-| Parte final del capataz con lo hecho, lo que falta y cómo seguir | Guardar los encargos al cerrar. Viven en memoria |
+| Parte final del capataz con lo hecho, lo que falta y cómo seguir, separando lo que es del equipo y lo que es tuyo | |
 | Topes por encargo (llamadas, tareas, tiempo por llamada y dinero) y botón de parar | Cambiar los topes sin tocar el código |
 | Claude con el SDK oficial de Anthropic, y cualquier modelo con API de chat compatible con la de OpenAI | Gemini, OpenAI y Grok están en el panel por la API compatible, sin probar con una clave |
 | Panel «Modelos» en la página: añadir, probar, cambiar, quitar y elegir capataz sin reiniciar | Un modelo local. No hay servidor de modelos instalado en el equipo |
@@ -50,6 +55,66 @@ secret-tool store --label='Capataz' servicio capataz variable CAPATAZ_CLAVE_CLAU
 secret-tool clear servicio capataz variable CAPATAZ_CLAVE_CLAUDE                     # la borra
 ```
 
+### Ficheros de contexto
+
+Al iniciar un encargo o responder a una pregunta se pueden añadir ficheros de texto o elegir una carpeta. La carpeta
+solo muestra candidatos: hay que marcar los ficheros que se quieren incluir. Se omiten formatos no admitidos, ficheros ocultos, cachés, dependencias y algunos
+nombres o extensiones de credenciales. Se admiten hasta 20 ficheros y 40.000 caracteres en total, con un máximo de
+20.000 caracteres extraídos por fichero. Se aceptan Markdown, texto, CSV/TSV, JSON, YAML, TOML, HTML, varios formatos
+de código, PDF con texto seleccionable y DOCX; XLSX y comprimidos no se extraen. Los PDF escaneados necesitan OCR.
+
+Los adjuntos solo valen para el encargo actual. El capataz, los trabajadores y el revisor reciben su texto en memoria;
+Capataz no los guarda en disco. El contenido se envía a los modelos elegidos en cada fase y, si son externos, sale del
+equipo hacia sus proveedores. Revisa la selección antes de enviar.
+
+### Páginas web
+
+Si el encargo o una respuesta lleva una dirección completa (`https://…`, `http://…` o `www.…`), la oficina la descarga
+antes de que el capataz piense, junto con las páginas de ese mismo sitio enlazadas desde ella (8 como mucho, 20 por
+encargo, `Topes.paginas_web`). Su texto, títulos, descripción para buscadores, campos de formulario y enlaces llegan al
+equipo como una fuente más, igual que un adjunto, y el chat dice qué se ha leído y qué no. Lo hace la oficina, no el
+modelo: ningún modelo decide qué dirección se abre. Una dirección sin `http` ni `www` («ana.com») no se abre.
+
+Solo se abren direcciones públicas. Se rechaza todo lo que apunte a la propia máquina o a la red local, también tras
+cada redirección y al conectar, para que una web no pueda hacer que la oficina lea su propia API o el router. Los
+enlaces del sitio que redirigen a otro sitio (una agenda de Google, por ejemplo) se anotan sin leerlos. No se usan los
+proxies del entorno. La petición sale del equipo hacia esa web con la dirección y nada más.
+
+Lee el HTML tal como lo sirve el servidor. Una web que pinta su contenido con JavaScript llega casi vacía y la fuente lo
+avisa; para esas sirven las capturas.
+
+### Capturas
+
+De la página pedida se sacan capturas con un Chromium sin ventana (Playwright): 3 pantallas de escritorio (1440 px) y 2
+de móvil (390 px), unos 5 segundos y unos 400 KB. Las ven el capataz al afinar, repartir y revisar, y las tareas que él
+marca como de diseño, siempre que su modelo lea imágenes (los Claude sí; uno compatible, si su entrada del fichero de
+modelos lleva `imagenes = true`). Cada captura son unos 1.500 tokens en cada llamada que la lleva. Como mucho 10 por
+encargo (`MAX_CAPTURAS`).
+
+El navegador abre la página en un perfil vacío, sin cookies ni sesiones, sin service workers, descargas ni websockets, y
+cada petición pasa por el mismo filtro de direcciones públicas que el lector. Solo ejecuta el JavaScript de la web si
+arranca aislado (sandbox de Chromium). En este equipo no puede: Ubuntu restringe los espacios de nombres sin
+privilegios (`kernel.apparmor_restrict_unprivileged_userns = 1`), así que las capturas salen **sin JavaScript** y lo
+dicen. Para tenerlas con JavaScript hace falta un perfil de AppArmor para el binario de Playwright, que es un cambio del
+sistema y está sin hacer.
+
+El navegador vive en `~/.cache/ms-playwright` (fuera del repo). Se instala con `uv run playwright install --only-shell
+chromium`; al instalar, Playwright borra de esa carpeta las versiones que ya no usa ninguna instalación.
+
+### Seguir un encargo e informes
+
+Cuando el capataz da el parte, lo separa en lo que el equipo puede arreglar solo y lo que es tuyo. Si hay algo del
+equipo, lanza una ronda de corrección (una como mucho, `Topes.rondas_correccion`) que parte de las entregas ya hechas.
+Después, lo que escribas sigue el mismo encargo: el capataz sabe lo pedido, el parte y las entregas, y el equipo
+corrige o amplía sobre ellas. El enlace «Empezar uno nuevo», encima del cuadro de texto, abre otro. Los topes de
+llamadas y dinero valen para cada petición tuya con su corrección; el informe da el total.
+
+Cada encargo guarda cada llamada tal cual (instrucciones, mensajes, respuesta, tokens, coste y tiempo). Al acabar, el
+chat da el enlace al informe y el botón **Informes** lista los de la sesión. El informe es un único HTML sin nada de
+fuera: resumen con cifras, la conversación y las capturas, el reparto por rondas, un cronograma de llamadas, los costes
+por modelo, fase y ronda, cada prompt, los pendientes y las entregas finales. Los encargos viven en memoria: al parar la
+oficina se pierden, así que descarga lo que quieras guardar.
+
 Con una clave de pago, el texto del encargo sale del equipo hacia ese proveedor. Cada modelo declara su precio en el
 fichero y el encargo se corta al llegar a 2 $ (`Topes.dinero`). El tope se mira antes de cada llamada, así que las que
 ya están en marcha terminan y el gasto puede pasarlo un poco.
@@ -66,16 +131,19 @@ vuelto a lanzar.
 
 | Fichero | Qué es |
 |---|---|
-| `src/capataz/oficina.py` | El encargo de principio a fin: afinar, planificar, trabajar y revisar. Topes y parada |
+| `src/capataz/oficina.py` | El encargo de principio a fin: afinar, planificar, trabajar y revisar, por rondas. Expediente con cada llamada, topes y parada |
 | `src/capataz/modelos.py` | Interfaz de modelo, adaptador de la API compatible con la de OpenAI y lectura del fichero de modelos |
 | `src/capataz/claude.py` | Adaptador de Claude con el SDK oficial de Anthropic |
 | `src/capataz/registro.py` | El fichero de modelos visto desde el panel: validar, guardar, quitar y la lista de proveedores |
 | `src/capataz/claves.py` | Lectura y guardado de claves en el entorno y en el llavero (`secret-tool`) |
+| `src/capataz/capturas.py` | Capturas de la web con Playwright, con el filtro de direcciones y sin JavaScript si no hay sandbox |
+| `src/capataz/informe.py` | El informe de un encargo en un HTML que se basta solo |
+| `src/capataz/lector_web.py` | Lectura de las webs pedidas en el mensaje: busca las direcciones, comprueba que son públicas, descarga y pasa el HTML a texto |
 | `src/capataz/demo.py` | El modelo de demostración |
 | `src/capataz/eventos.py` | Bus de eventos numerados. Todo lo que se ve en la página sale de aquí |
 | `src/capataz/web.py` | La web local: página, mensaje, parar, estado, historial, eventos en vivo (SSE) y la API del panel de modelos |
 | `src/capataz/estatico/` | La página: `oficina.js` dibuja la sala en un lienzo y mueve los muñecos con los eventos; `modelos.js` es el panel de modelos |
-| `tests/` | 77 pruebas con modelos y llavero de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro y el panel |
+| `tests/` | 106 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección y el informe |
 
 Solo escucha en `127.0.0.1` y rechaza peticiones con otro nombre de host o desde otra página.
 
