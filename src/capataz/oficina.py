@@ -103,9 +103,11 @@ Contesta solo con un objeto JSON, sin texto alrededor:
 entrega necesita; déjalo vacío si puede empezar ya."""
 
 REPARTO_AUTOMATICO = """
-La persona te deja elegir con libertad entre todos esos modelos; en «modelo» pon el nombre que va al principio de su
-línea. Reparte según lo que pida cada tarea: el más capaz para lo difícil y uno barato para lo sencillo. Si una tarea
-revisa el trabajo de otra, dásela a un modelo distinto del que lo ha escrito, mejor si es de otro proveedor.
+La persona te deja decidir el equipo: cuántos agentes pones (uno por tarea) y con qué modelo va cada uno. Pon los que el
+encargo necesite, ni uno más por rellenar; puedes repetir modelo y dejar modelos sin usar. Puedes elegir con libertad
+entre todos esos modelos; en «modelo» pon el nombre que va al principio de su línea. Reparte según lo que pida cada
+tarea: el más capaz para lo difícil y uno barato para lo sencillo. Si una tarea revisa el trabajo de otra, dásela a un
+modelo distinto del que lo ha escrito, mejor si es de otro proveedor.
 """
 
 CAPTURAS_PLANIFICAR = """

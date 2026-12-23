@@ -92,7 +92,7 @@ def modelos_usados(oficina: Oficina) -> list[str]:
 def test_en_manual_el_capataz_solo_ve_y_usa_a_los_marcados():
     oficina, sistema = encargo("manual", ["local"], tarea("a", modelo="gemini"), tarea("b", modelo="local"))
     assert "- local: pruebas" in sistema and "- gemini" not in sistema and "- jefe" not in sistema
-    assert "elegir con libertad" not in sistema
+    assert "elegir con libertad" not in sistema and "cuántos agentes pones" not in sistema
     assert modelos_usados(oficina) == ["local", "local"]       # pedir uno de fuera del equipo no lo mete
 
 
@@ -104,7 +104,7 @@ def test_en_manual_sin_nadie_marcado_lo_hace_el_capataz():
 def test_en_automatico_elige_entre_todos_y_sabe_version_y_precio():
     oficina, sistema = encargo("automatico", None, tarea("a", modelo="gemini"), tarea("b", modelo="local"),
                                tarea("c", modelo="jefe"))
-    assert "elegir con libertad" in sistema
+    assert "elegir con libertad" in sistema and "cuántos agentes pones" in sistema
     assert "- gemini: pruebas. Versión: gemini-inventado. Precio por millón de tokens: 1.5 $ de entrada y 6 $" in sistema
     assert "- local: pruebas. Precio sin poner" in sistema
     assert modelos_usados(oficina) == ["gemini", "local", "jefe"]

@@ -58,8 +58,9 @@ Se elige en el panel **Modelos** y se guarda en el fichero (`reparto`):
 
 - **Manual** (por defecto). Cada modelo tiene la casilla «Trabaja en el equipo» (`agente = false` si está quitada) y el
   capataz reparte solo entre los marcados. Con todos sin marcar, lo hace el capataz.
-- **Automático.** Solo se elige el capataz. Él escoge para cada tarea entre todos los modelos que tienen su clave,
-  viendo de cada uno la versión, el precio y para qué sirve, si se ha puesto.
+- **Automático.** Solo se elige el capataz. Él decide cuántos agentes pone (hasta 6, `Topes.tareas`) y con qué modelo va
+  cada uno, entre todos los que tienen su clave, viendo de cada uno la versión, el precio y para qué sirve, si se ha
+  puesto.
 
 En los dos, el chat dice qué modelo se lleva cada tarea. Si el capataz nombra uno que no está en el equipo, la tarea va
 al capataz, o al primer modelo del equipo si el capataz no trabaja.
