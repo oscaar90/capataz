@@ -25,6 +25,8 @@ function ponerPanel(datos) {
   panel = datos;
   $("demo").hidden = datos.modo !== "demo";      // lo de arriba de la página también cambia
   capatazModelo = datos.capataz || "demo";
+  $("reparto").hidden = !datos.reparto || !datos.modelos.length;
+  for (const r of document.getElementsByName("reparto")) r.checked = r.value === datos.reparto;
   pintarLista();
   pintarClave();
 }
@@ -84,9 +86,10 @@ function pintarLista() {
     if (m.nombre === panel.capataz) quien.append(marca("capataz", "jefe"));
     if (m.problema) quien.append(marca("fuera de la oficina", ""));
     const precio = m.precio_entrada || m.precio_salida
-      ? `${m.precio_entrada} $ entrada y ${m.precio_salida} $ salida por millón` : "sin precio, no cuenta para el tope de dinero";
+      ? `${m.precio_entrada} $ entrada y ${m.precio_salida} $ salida por millón` : "sin precio, su gasto no se suma";
     datos.append(quien, linea(`${m.modelo} · ${m.tipo === "claude" ? "Claude (SDK oficial)" : m.url}`),
                  linea(`${m.para || "uso general"} · ${precio}`));
+    if (panel.reparto === "manual" && !m.problema) datos.append(casillaEquipo(m));
     const acciones = document.createElement("div");
     acciones.className = "acciones";
     acciones.append(boton("Probar", () => probar(m.nombre)));
@@ -102,6 +105,19 @@ function pintarLista() {
     }
     lista.append(li);
   }
+}
+
+function casillaEquipo(m) {          // reparto manual: si el capataz puede darle tareas
+  const rotulo = document.createElement("label");
+  rotulo.className = "en-equipo";
+  const casilla = document.createElement("input");
+  casilla.type = "checkbox"; casilla.checked = m.agente;
+  casilla.addEventListener("change", async () => {
+    const hecho = await accion(() => pedir(`api/modelos/${encodeURIComponent(m.nombre)}/agente`, { agente: casilla.checked }));
+    if (!hecho) casilla.checked = m.agente;
+  });
+  rotulo.append(casilla, "Trabaja en el equipo");
+  return rotulo;
 }
 
 function marca(texto, clase) {
@@ -193,6 +209,13 @@ function editar(m) {
 }
 
 $("m-proveedor").addEventListener("change", () => { editando = null; pintarProveedor(); });
+for (const r of document.getElementsByName("reparto")) {
+  r.addEventListener("change", async () => {
+    if (!await accion(() => pedir("api/reparto", { reparto: r.value }))) {
+      for (const otro of document.getElementsByName("reparto")) otro.checked = otro.value === panel.reparto;
+    }
+  });
+}
 $("m-clave").addEventListener("input", pintarClave);
 $("m-nombre").addEventListener("input", pintarClave);
 $("m-vaciar").addEventListener("click", vaciar);
@@ -234,6 +257,7 @@ $("form-modelo").addEventListener("submit", async (e) => {
     clave_env: variableDeClave(), para: $("m-para").value.trim(),
     precio_entrada: Number($("m-precio-entrada").value) || 0, precio_salida: Number($("m-precio-salida").value) || 0,
     capataz: $("m-capataz").checked, clave: $("m-clave").value,
+    agente: editando ? editando.agente !== false : true,
     max_tokens: editando ? editando.max_tokens || 0 : 0, esfuerzo: editando ? editando.esfuerzo || "" : "",
   };
   const anterior = editando && editando.nombre !== nombre ? editando.nombre : null;

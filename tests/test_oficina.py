@@ -165,7 +165,8 @@ def test_tope_de_llamadas_corta_el_encargo():
         assert oficina.fase == "libre"
         assert "tope de llamadas" in oficina.bus.de_tipo("corte")[0]["motivo"]
         assert not oficina.bus.de_tipo("informe")
-        assert oficina.recibir("Otro encargo.") == "encargo"    # la oficina queda lista para el siguiente
+        assert list(oficina.actual.entregas_hechas()) == ["a"]    # lo que dio tiempo a hacer no se pierde
+        assert oficina.recibir("Sigue.") == "seguir"            # y la oficina queda lista para seguir desde ahí
         await oficina.esperar()
 
     asyncio.run(prueba())
@@ -175,7 +176,7 @@ def test_tope_de_dinero_corta_el_encargo():
     async def prueba():
         modelo = ModeloGuion(afinar=LISTO, planificar=plan(tarea("a"), tarea("b"), tarea("c")))
         modelo.precio_entrada, modelo.precio_salida = 100_000, 0      # 10 tokens de entrada por llamada: 1 $ cada una
-        oficina = Oficina({"guion": modelo}, "guion", topes=Topes(dinero=2, en_paralelo=1))
+        oficina = Oficina({"guion": modelo}, "guion", topes=Topes(dinero=2, dinero_activo=True, en_paralelo=1))
         oficina.recibir("Encargo.")
         await oficina.esperar()
         assert oficina.llamadas == 2 and oficina.coste == 2
@@ -192,7 +193,7 @@ def test_tope_de_dinero_corta_el_encargo():
 def test_un_modelo_sin_precio_no_gasta():
     async def prueba():
         oficina = Oficina({"guion": ModeloGuion(afinar=LISTO, planificar=plan(tarea("a")))}, "guion",
-                          topes=Topes(dinero=0.01))
+                          topes=Topes(dinero=0.01, dinero_activo=True))
         oficina.recibir("Encargo.")
         await oficina.esperar()
         assert oficina.coste == 0 and len(oficina.bus.de_tipo("informe")) == 1

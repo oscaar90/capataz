@@ -57,9 +57,10 @@ class ModeloClaude(Modelo):
         respuesta = {"tokens_entrada": entrada, "tokens_salida": uso.output_tokens or 0}
         texto = "".join(b.text for b in mensaje.content if b.type == "text").strip()
         if mensaje.stop_reason == "refusal":
-            raise ErrorModelo(f"{self.nombre} se ha negado a contestar.")
+            raise ErrorModelo(f"{self.nombre} se ha negado a contestar.", uso=Respuesta("", **respuesta))
         if not texto:
-            raise ErrorModelo(f"{self.nombre} contestó sin texto ({mensaje.stop_reason}).")
+            raise ErrorModelo(f"{self.nombre} contestó sin texto ({mensaje.stop_reason}).",
+                              uso=Respuesta("", **respuesta))
         if mensaje.stop_reason == "max_tokens":
             texto += f"\n[cortado: la respuesta ha llegado al máximo de {self.max_tokens} tokens]"
         return Respuesta(texto, **respuesta)

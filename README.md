@@ -20,7 +20,8 @@ capataz, en tiempo real.
 | Informe de cada encargo en un HTML que se descarga: conversación, reparto, cronograma, cada llamada con su prompt, costes, pendientes y entregas finales | Guardar los encargos en disco. Viven en memoria hasta que se para la oficina |
 | Reparto en tareas con dependencias, en paralelo, y cada tarea al modelo elegido | Subagentes de un trabajador |
 | Parte final del capataz con lo hecho, lo que falta y cómo seguir, separando lo que es del equipo y lo que es tuyo | |
-| Topes por encargo (llamadas, tareas, tiempo por llamada y dinero) y botón de parar | Cambiar los topes sin tocar el código |
+| Topes por petición (llamadas, tareas y tiempo por llamada) y botón de parar. El de dinero está desactivado y la página lo enseña en gris | Cambiar los topes sin tocar el código |
+| Reparto manual (marcas qué modelos trabajan) o automático (eliges el capataz y él escoge entre todos los que tienen clave) | |
 | Claude con el SDK oficial de Anthropic, y cualquier modelo con API de chat compatible con la de OpenAI | Gemini, OpenAI y Grok están en el panel por la API compatible, sin probar con una clave |
 | Panel «Modelos» en la página: añadir, probar, cambiar, quitar y elegir capataz sin reiniciar | Un modelo local. No hay servidor de modelos instalado en el equipo |
 | Modo demostración sin IA, para ver la oficina moverse | Las piezas 2 y 3 de abajo |
@@ -47,6 +48,21 @@ El panel escribe `~/.config/capataz/modelos.toml` (o la ruta de `$CAPATAZ_MODELO
 puede editar a mano con la oficina parada, partiendo de `modelos.ejemplo.toml`. Al guardar desde el panel el fichero se
 reescribe entero y los comentarios puestos a mano se pierden. Un modelo al que le falta la clave se queda fuera de la
 oficina y el panel lo dice, sin impedir el arranque.
+
+Un Claude necesita sus dos precios para guardarse desde el panel. Si el fichero trae uno sin precio y es de los que la
+oficina conoce, se le pone al arrancar.
+
+### Quién elige el modelo de cada tarea
+
+Se elige en el panel **Modelos** y se guarda en el fichero (`reparto`):
+
+- **Manual** (por defecto). Cada modelo tiene la casilla «Trabaja en el equipo» (`agente = false` si está quitada) y el
+  capataz reparte solo entre los marcados. Con todos sin marcar, lo hace el capataz.
+- **Automático.** Solo se elige el capataz. Él escoge para cada tarea entre todos los modelos que tienen su clave,
+  viendo de cada uno la versión, el precio y para qué sirve, si se ha puesto.
+
+En los dos, el chat dice qué modelo se lleva cada tarea. Si el capataz nombra uno que no está en el equipo, la tarea va
+al capataz, o al primer modelo del equipo si el capataz no trabaja.
 
 La clave de cada modelo se busca en el entorno y, si no está, en el llavero. A mano:
 
@@ -106,8 +122,12 @@ chromium`; al instalar, Playwright borra de esa carpeta las versiones que ya no 
 Cuando el capataz da el parte, lo separa en lo que el equipo puede arreglar solo y lo que es tuyo. Si hay algo del
 equipo, lanza una ronda de corrección (una como mucho, `Topes.rondas_correccion`) que parte de las entregas ya hechas.
 Después, lo que escribas sigue el mismo encargo: el capataz sabe lo pedido, el parte y las entregas, y el equipo
-corrige o amplía sobre ellas. El enlace «Empezar uno nuevo», encima del cuadro de texto, abre otro. Los topes de
-llamadas y dinero valen para cada petición tuya con su corrección; el informe da el total.
+corrige o amplía sobre ellas. El enlace «Empezar uno nuevo», encima del cuadro de texto, abre otro. El tope de
+llamadas vale para cada petición tuya con su corrección; el informe da el total.
+
+Si una petición se corta (por un tope, por el botón o por un fallo), lo ya entregado se conserva: sale en el informe, y
+el siguiente mensaje sigue desde ahí sabiendo qué quedó sin hacer. Las llamadas que estaban en marcha en ese momento se
+cancelan y su trabajo se pierde.
 
 Cada encargo guarda cada llamada tal cual (instrucciones, mensajes, respuesta, tokens, coste y tiempo). Al acabar, el
 chat da el enlace al informe y el botón **Informes** lista los de la sesión. El informe es un único HTML sin nada de
@@ -116,8 +136,13 @@ por modelo, fase y ronda, cada prompt, los pendientes y las entregas finales. Lo
 oficina se pierden, así que descarga lo que quieras guardar.
 
 Con una clave de pago, el texto del encargo sale del equipo hacia ese proveedor. Cada modelo declara su precio en el
-fichero y el encargo se corta al llegar a 2 $ (`Topes.dinero`). El tope se mira antes de cada llamada, así que las que
-ya están en marcha terminan y el gasto puede pasarlo un poco.
+fichero, y con él se calcula el gasto que se ve en la página y en el informe. Se suma también lo que gasta una respuesta
+que no sirve (vacía o rechazada). No se puede sumar lo de un modelo sin precio ni lo de una llamada que se corta sin
+decir sus tokens: la página cuenta las primeras y el informe, las dos. La cifra buena es siempre la del proveedor.
+
+**El tope de dinero está desactivado** (`Topes.dinero_activo = False`), y lo único que frena una petición son las 30
+llamadas, las 6 tareas y el tiempo por llamada. Con `True`, la petición se corta al llegar a 2 $ (`Topes.dinero`). Se
+mira antes de cada llamada, y las que estén en marcha en ese momento se cancelan, así que el gasto puede pasarlo un poco.
 
 ### Primer encargo real (14/11/2026)
 
@@ -143,7 +168,7 @@ vuelto a lanzar.
 | `src/capataz/eventos.py` | Bus de eventos numerados. Todo lo que se ve en la página sale de aquí |
 | `src/capataz/web.py` | La web local: página, mensaje, parar, estado, historial, eventos en vivo (SSE) y la API del panel de modelos |
 | `src/capataz/estatico/` | La página: `oficina.js` dibuja la sala en un lienzo y mueve los muñecos con los eventos; `modelos.js` es el panel de modelos |
-| `tests/` | 106 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección y el informe |
+| `tests/` | 133 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección, el informe, los cortes, el gasto y el reparto |
 
 Solo escucha en `127.0.0.1` y rechaza peticiones con otro nombre de host o desde otra página.
 
@@ -169,4 +194,5 @@ de modelos. La página y el panel se han visto en un navegador real ese día, co
 1. Los trabajadores escriben ficheros, cada encargo en su carpeta y sin poder salir de ella.
 2. Voz en el chat con el `whisper.cpp` que ya está instalado en el equipo.
 3. Subagentes, y las dos aprobaciones de la pieza 1.
-4. Probar Gemini, OpenAI y Grok con una clave de cada uno, y un modelo local.
+4. Probar Gemini, OpenAI y Grok con una clave de cada uno, y un modelo local. El reparto automático solo se ha probado
+   con modelos de mentira.

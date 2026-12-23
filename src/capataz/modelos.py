@@ -26,15 +26,26 @@ class Respuesta:
 
 
 class ErrorModelo(RuntimeError):
-    """El modelo no ha podido contestar (red, caída, clave mal puesta o respuesta sin texto)."""
+    """El modelo no ha podido contestar (red, caída, clave mal puesta o respuesta sin texto).
+
+    `uso` lleva los tokens gastados cuando el modelo ha llegado a contestar algo que no sirve: también se pagan.
+    """
+
+    def __init__(self, texto: str, uso: Respuesta | None = None):
+        super().__init__(texto)
+        self.uso = uso
 
 
 class Modelo(ABC):
     nombre: str = ""
     para: str = ""   # para qué sirve; el capataz lo lee al repartir
-    precio_entrada: float = 0   # dólares por millón de tokens. Con 0 la llamada no cuenta para el tope de dinero
+    precio_entrada: float = 0   # dólares por millón de tokens. Con 0 en los dos, el gasto no se puede saber
     precio_salida: float = 0
     ve_imagenes: bool = False   # si admite bloques de imagen en los mensajes
+
+    @property
+    def con_precio(self) -> bool:
+        return bool(self.precio_entrada or self.precio_salida)
 
     def coste(self, r: Respuesta) -> float:
         return (r.tokens_entrada * self.precio_entrada + r.tokens_salida * self.precio_salida) / 1_000_000
@@ -80,10 +91,12 @@ class ModeloCompatible(Modelo):
             texto = datos["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as e:
             raise ErrorModelo(f"{self.nombre} contestó con un formato que no se entiende.") from e
-        if not isinstance(texto, str) or not texto.strip():
-            raise ErrorModelo(f"{self.nombre} contestó sin texto.")
         uso = datos.get("usage") or {}
-        return Respuesta(texto, int(uso.get("prompt_tokens") or 0), int(uso.get("completion_tokens") or 0))
+        tokens = {"tokens_entrada": int(uso.get("prompt_tokens") or 0),
+                  "tokens_salida": int(uso.get("completion_tokens") or 0)}
+        if not isinstance(texto, str) or not texto.strip():
+            raise ErrorModelo(f"{self.nombre} contestó sin texto.", uso=Respuesta("", **tokens))
+        return Respuesta(texto, **tokens)
 
 
 def _a_compatible(mensaje: dict) -> dict:

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -29,6 +30,8 @@ from .capturas import Captura, Capturador, ErrorCaptura, describir
 from .eventos import Bus
 from .lector_web import MAX_PAGINAS_SITIO, ErrorWeb, LectorWeb, buscar_direcciones, sitio_como_fuente
 from .modelos import ErrorModelo, Modelo, Respuesta
+
+_log = logging.getLogger(__name__)
 
 CAPATAZ = "capataz"
 MAX_CAPTURAS = 10   # imágenes de webs por encargo: cada una son unos 1.500 tokens en cada llamada que la lleva
@@ -91,13 +94,19 @@ No encargues tareas de comprobar, probar o buscar fuera; si algo queda sin compr
 
 Modelos disponibles (elige para cada tarea el que mejor encaje):
 {modelos}
-{previas}
+{reparto}{previas}
 {capturas}
 Contesta solo con un objeto JSON, sin texto alrededor:
 {{"tareas": [{{"id": "t1", "titulo": "...", "rol": "...", "modelo": "...", "instrucciones": "...", "depende_de": [],
 "capturas": false}}]}}
 «rol» es el oficio del trabajador en una o dos palabras. «depende_de» lista ids de tareas anteriores de la lista cuya
 entrega necesita; déjalo vacío si puede empezar ya."""
+
+REPARTO_AUTOMATICO = """
+La persona te deja elegir con libertad entre todos esos modelos; en «modelo» pon el nombre que va al principio de su
+línea. Reparte según lo que pida cada tarea: el más capaz para lo difícil y uno barato para lo sencillo. Si una tarea
+revisa el trabajo de otra, dásela a un modelo distinto del que lo ha escrito, mejor si es de otro proveedor.
+"""
 
 CAPTURAS_PLANIFICAR = """
 Tienes {n} capturas de pantalla de la web ({vistas}). Pon "capturas": true en las tareas que necesiten verlas (diseño,
@@ -150,6 +159,7 @@ class Topes:
     tareas: int = 6
     llamadas: int = 30
     dinero: float = 2.0   # dólares, según el precio declarado de cada modelo. Se mira antes de cada llamada
+    dinero_activo: bool = False   # apagado por decisión de la persona: la página lo enseña en gris para no olvidarlo
     en_paralelo: int = 3
     segundos_por_llamada: float = 600   # una entrega larga de un modelo que piensa pasa de los cinco minutos
     paginas_web: int = 20   # páginas web leídas en todo el encargo
@@ -195,6 +205,7 @@ class Llamada:
     tokens_entrada: int = 0
     tokens_salida: int = 0
     coste: float = 0.0
+    sin_precio: bool = False   # ha gastado tokens con un modelo sin precio: su coste no se sabe
 
 
 @dataclass
@@ -241,13 +252,15 @@ class Expediente:
 
     @property
     def estado(self) -> str:
-        """El de la última ronda con parte; si el parte no lo dice, terminado o cortado."""
+        """El del último parte de la última petición. Sin parte, la petición no llegó al final: cortado."""
         if not self.fin:
             return "en marcha"
-        con_parte = next((r for r in reversed(self.rondas) if r.parte), None)
-        if con_parte and con_parte.estado:
-            return con_parte.estado
-        return "cortado" if self.cortes and not con_parte else "terminado"
+        for r in reversed(self.rondas):
+            if r.parte:
+                return r.estado or "terminado"
+            if r.motivo != "corrección":   # una corrección cortada deja en pie el parte anterior; una petición, no
+                break
+        return "cortado"
 
     def resumen(self) -> dict:
         ultima = self.rondas[-1] if self.rondas else None
@@ -258,6 +271,13 @@ class Expediente:
 
 class Cortado(RuntimeError):
     """Se ha llegado a un tope del encargo."""
+
+
+def _lista(valor) -> list:
+    """Lo que un modelo tenía que dar como lista. Un texto suelto es un solo elemento; cualquier otra cosa, ninguno."""
+    if isinstance(valor, str):
+        return [valor]
+    return valor if isinstance(valor, list) else []
 
 
 def extraer_json(texto: str) -> dict | None:
@@ -284,7 +304,7 @@ def leer_revision(texto: str) -> tuple[str, str, list[dict]]:
     if not datos or not str(datos.get("parte") or "").strip():
         return "", texto.strip(), []
     pendientes = []
-    for p in datos.get("pendientes") or []:
+    for p in _lista(datos.get("pendientes")):
         if isinstance(p, dict) and str(p.get("que") or "").strip():
             quien = "equipo" if str(p.get("quien")).strip().lower() == "equipo" else "persona"
             pendientes.append({"quien": quien, "que": str(p["que"]).strip()})
@@ -293,11 +313,9 @@ def leer_revision(texto: str) -> tuple[str, str, list[dict]]:
 
 class Oficina:
     def __init__(self, modelos: dict[str, Modelo], jefe: str, bus: Bus | None = None, topes: Topes | None = None,
-                 lector: LectorWeb | None = None, capturador: Capturador | None = None):
-        if jefe not in modelos:
-            raise ValueError(f"El modelo del capataz, {jefe!r}, no está entre los modelos.")
-        self.modelos = modelos
-        self.jefe = jefe
+                 lector: LectorWeb | None = None, capturador: Capturador | None = None,
+                 equipo: list[str] | None = None, reparto: str = "manual"):
+        self._poner_modelos(modelos, jefe, equipo, reparto)
         self.bus = bus or Bus()
         self.topes = topes or Topes()
         self.fase = "libre"
@@ -306,6 +324,7 @@ class Oficina:
         self.tokens_entrada = 0
         self.tokens_salida = 0
         self.coste = 0.0
+        self.sin_precio = 0   # llamadas que han gastado tokens con un modelo sin precio
         self.lector = lector   # sin lector, las direcciones de los mensajes no se abren
         self.capturador = capturador   # sin capturador, no hay capturas de pantalla
         self.paginas_leidas = 0
@@ -318,13 +337,19 @@ class Oficina:
 
     # --- lo que llama la web -------------------------------------------------------------------------------------
 
-    def cambiar_modelos(self, modelos: dict[str, Modelo], jefe: str) -> None:
+    def cambiar_modelos(self, modelos: dict[str, Modelo], jefe: str, equipo: list[str] | None = None,
+                        reparto: str = "manual") -> None:
         """Cambia el equipo de modelos. Solo entre encargos, para no dejar a medias una tarea ya repartida."""
         if self.fase != "libre":
             raise RuntimeError("No se cambian los modelos con un encargo en marcha.")
+        self._poner_modelos(modelos, jefe, equipo, reparto)
+
+    def _poner_modelos(self, modelos: dict[str, Modelo], jefe: str, equipo: list[str] | None, reparto: str) -> None:
+        """`equipo` son los modelos a los que se les pueden dar tareas; sin él, todos. Si no queda ninguno, el capataz."""
         if jefe not in modelos:
             raise ValueError(f"El modelo del capataz, {jefe!r}, no está entre los modelos.")
-        self.modelos, self.jefe = modelos, jefe
+        self.modelos, self.jefe, self.reparto = modelos, jefe, reparto
+        self.equipo = [n for n in modelos if equipo is None or n in equipo] or [jefe]
 
     def recibir(self, texto: str, adjuntos: list[tuple[str, str]] | None = None, nuevo: bool = False) -> str:
         """Entra un mensaje de la persona. Devuelve `encargo`, `seguir`, `respuesta` u `ocupado`.
@@ -334,10 +359,11 @@ class Oficina:
         if self.fase == "libre":
             fuentes = list(adjuntos or [])
             seguir = not nuevo and self.actual is not None and bool(self.actual.entregas_hechas())
-            self.llamadas = self.tokens_entrada = self.tokens_salida = 0
+            self.llamadas = self.tokens_entrada = self.tokens_salida = self.sin_precio = 0
             self.coste = 0.0
             self._respuestas = asyncio.Queue()
             if seguir:
+                self.actual.fin = 0.0   # vuelve a estar en marcha
                 self.bus.publicar("ronda", encargo=self.actual.id, ronda=len(self.actual.rondas) + 1)
             else:
                 self.actual = Expediente(len(self.expedientes) + 1, time.time())
@@ -392,6 +418,9 @@ class Oficina:
             self._cortar(f"Encargo cortado por tope de {e}.")
         except ErrorModelo as e:
             self._cortar(f"El capataz no puede seguir: {e}")
+        except Exception as e:   # un fallo de la propia oficina: se dice y se corta, nunca en silencio
+            _log.exception("Fallo de la oficina en el encargo %s", exp.id)
+            self._cortar(f"Fallo de la oficina ({type(e).__name__}). El detalle está en la terminal.")
         finally:
             ahora = time.time()
             if self._ronda and not self._ronda.fin:
@@ -436,16 +465,23 @@ class Oficina:
         ultima = hechas[-1]
         pedida = next((r for r in reversed(hechas) if r.motivo != "corrección"), ultima)
         lista = "\n".join(f"- {e.tarea.id}: {e.tarea.titulo} ({e.tarea.rol})" for e in exp.entregas_hechas().values())
-        pendientes = "\n".join(f"- [{p['quien']}] {p['que']}" for p in ultima.pendientes) or "- ninguno"
+        pendientes = [f"- [{p['quien']}] {p['que']}" for p in ultima.pendientes]
+        parte = ultima.parte
+        if not parte:   # la ronda se cortó antes de revisar: hay entregas, pero nadie las ha juzgado
+            hechas_ids = {e.tarea.id for e in ultima.entregas if e.ok}
+            parte = "No hubo. La ronda se cortó antes de revisar las entregas" + \
+                (f": {exp.cortes[-1]}" if exp.cortes else ".")
+            pendientes = [f"- [equipo] Sin hacer: {t.titulo}" for t in ultima.tareas if t.id not in hechas_ids]
+        pendientes = "\n".join(pendientes) or "- ninguno"
         return (f"Este mensaje sigue a un encargo ya hecho en esta conversación.\n\nLo que se pidió:\n{pedida.resumen}\n\n"
-                f"Último parte del capataz:\n{ultima.parte}\n\nPendientes que quedaron:\n{pendientes}\n\n"
+                f"Último parte del capataz:\n{parte}\n\nPendientes que quedaron:\n{pendientes}\n\n"
                 f"Entregas que ya existen:\n{lista}")
 
     async def _hacer_ronda(self, ronda: Ronda, correccion: bool = False) -> None:
         previas = self.actual.entregas_hechas()
         fuentes = self.actual.fuentes
         ronda.tareas = await self._planificar(ronda, fuentes, previas)
-        ronda.entregas = await self._trabajar(ronda.resumen, ronda.tareas, fuentes, previas)
+        await self._trabajar(ronda, fuentes, previas)
         await self._revisar(ronda, fuentes, correccion)
         ronda.fin = time.time()
 
@@ -456,6 +492,10 @@ class Oficina:
             self._ronda.estado = "cortada"
         self._estado(CAPATAZ, "error", motivo)
         self.bus.publicar("corte", motivo=motivo)
+        hechas = sum(e.ok for e in self._ronda.entregas) if self._ronda else 0
+        if hechas:
+            motivo += (f"\nSe conserva lo entregado: {hechas} de {len(self._ronda.tareas)} tareas. Está en el informe, y tu "
+                       "próximo mensaje puede seguir desde ahí.")
         self._chat(CAPATAZ, motivo)
 
     async def _afinar(self, texto: str, adjuntos: list[tuple[str, str]], contexto: str = "") -> str:
@@ -468,7 +508,7 @@ class Oficina:
             self._estado(CAPATAZ, "pensando")
             r = await self._llamar(self.jefe, SISTEMA_AFINAR_SIN_PREGUNTAS if ultima else SISTEMA_AFINAR, mensajes)
             datos = extraer_json(r.texto)
-            preguntas = [str(p) for p in (datos or {}).get("preguntas") or [] if str(p).strip()][:3]
+            preguntas = [str(p) for p in _lista((datos or {}).get("preguntas")) if str(p).strip()][:3]
             if datos is None and "?" in r.texto:   # el modelo ha preguntado sin el formato pedido
                 preguntas = [r.texto.strip()]
             if not preguntas or ultima:
@@ -495,8 +535,8 @@ class Oficina:
                           previas: dict[str, Entrega]) -> list[Tarea]:
         self._fase("planificando")
         self._estado(CAPATAZ, "pensando")
-        catalogo = "\n".join(f"- {m.nombre}: {m.para or 'uso general'}{' (ve imágenes)' if m.ve_imagenes else ''}"
-                             for m in self.modelos.values())
+        automatico = self.reparto == "automatico"
+        catalogo = "\n".join(self._ficha(self.modelos[n], completa=automatico) for n in self.equipo)
         bloque_previas = ""
         if previas:
             lista = "\n".join(f"- {e.tarea.id}: {e.tarea.titulo} ({e.tarea.rol})" for e in previas.values())
@@ -507,6 +547,7 @@ class Oficina:
             vistas = ", ".join(sorted({c.vista for c in capturas}))
             bloque_capturas = CAPTURAS_PLANIFICAR.format(n=len(capturas), vistas=vistas)
         sistema = SISTEMA_PLANIFICAR.format(max_tareas=self.topes.tareas, modelos=catalogo, limites=LIMITES,
+                                            reparto=REPARTO_AUTOMATICO if automatico else "",
                                             previas=bloque_previas, capturas=bloque_capturas)
         contenido = self._contenido(self._con_adjuntos(ronda.resumen, adjuntos), self.jefe, capturas)
         r = await self._llamar(self.jefe, sistema, [{"role": "user", "content": contenido}])
@@ -514,9 +555,25 @@ class Oficina:
         for t in tareas:
             self.bus.publicar("agente", id=t.id, nombre=t.rol, titulo=t.titulo, modelo=t.modelo,
                               depende_de=t.depende_de, ronda=t.ronda)
-        lista = "\n".join(f"{i}. {t.rol}: {t.titulo}" for i, t in enumerate(tareas, 1))
+        lista = "\n".join(f"{i}. {t.rol} ({t.modelo}): {t.titulo}" for i, t in enumerate(tareas, 1))
         self._chat(CAPATAZ, f"Lo reparto así.\n{lista}")
         return tareas
+
+    @staticmethod
+    def _ficha(m: Modelo, completa: bool) -> str:
+        """La línea de un modelo en el catálogo del capataz. En automático lleva también la versión y el precio, porque
+        la persona no ha tenido que explicarle para qué sirve cada uno."""
+        linea = f"- {m.nombre}: {m.para or 'uso general'}{' (ve imágenes)' if m.ve_imagenes else ''}"
+        if completa:
+            if version := getattr(m, "modelo", ""):
+                linea += f". Versión: {version}"
+            linea += (f". Precio por millón de tokens: {m.precio_entrada:g} $ de entrada y {m.precio_salida:g} $ de salida"
+                      if m.con_precio else ". Precio sin poner")
+        return linea
+
+    def _de_reserva(self) -> str:
+        """A quién va una tarea cuando el plan no nombra un modelo del equipo."""
+        return self.jefe if self.jefe in self.equipo else self.equipo[0]
 
     def _leer_plan(self, texto: str, resumen: str, previas: dict[str, Entrega] | None = None,
                    n_ronda: int = 1) -> list[Tarea]:
@@ -526,7 +583,7 @@ class Oficina:
         tareas: list[Tarea] = []
         ids: dict[str, str] = {}   # id que da el plan -> id final
         usados: set[str] = set()
-        for n, bruta in enumerate(datos.get("tareas") or [], 1):
+        for n, bruta in enumerate(_lista(datos.get("tareas")), 1):
             if len(tareas) >= self.topes.tareas:
                 break
             if not isinstance(bruta, dict) or not str(bruta.get("instrucciones") or "").strip():
@@ -547,7 +604,7 @@ class Oficina:
                 id=id_,
                 titulo=str(bruta.get("titulo") or f"Tarea {n}"),
                 rol=str(bruta.get("rol") or "Trabajador"),
-                modelo=modelo if modelo in self.modelos else self.jefe,
+                modelo=modelo if modelo in self.equipo else self._de_reserva(),
                 instrucciones=str(bruta["instrucciones"]),
                 depende_de=depende,
                 ronda=n_ronda,
@@ -556,13 +613,14 @@ class Oficina:
             ids.setdefault(propio, id_)   # con ids repetidos, depender de él es depender del primero
             usados.add(id_)
         if not tareas:   # el plan no se entiende: una sola tarea con el encargo entero
-            tareas = [Tarea(f"{prefijo}t1", "Hacer el encargo", "Generalista", self.jefe, resumen,
+            tareas = [Tarea(f"{prefijo}t1", "Hacer el encargo", "Generalista", self._de_reserva(), resumen,
                             depende_de=list(previas)[-1:] if previas else [], ronda=n_ronda)]
         return tareas
 
-    async def _trabajar(self, resumen: str, tareas: list[Tarea], adjuntos: list[tuple[str, str]],
-                        previas: dict[str, Entrega] | None = None) -> list[Entrega]:
-        previas = previas or {}
+    async def _trabajar(self, ronda: Ronda, adjuntos: list[tuple[str, str]], previas: dict[str, Entrega]) -> None:
+        """Hace las tareas de la ronda. Cada entrega se guarda en la ronda al llegar: si luego se corta, no se pierde."""
+        tareas = ronda.tareas
+        orden = {t.id: i for i, t in enumerate(tareas)}
         self._fase("trabajando")
         self._estado(CAPATAZ, "esperando")
         turno = asyncio.Semaphore(self.topes.en_paralelo)
@@ -575,7 +633,7 @@ class Oficina:
             async with turno:
                 inicio = time.time()
                 self._estado(t.id, "trabajando", t.titulo)
-                partes = [f"Encargo completo:\n{resumen}", f"Tu tarea: {t.titulo}\n{t.instrucciones}"]
+                partes = [f"Encargo completo:\n{ronda.resumen}", f"Tu tarea: {t.titulo}\n{t.instrucciones}"]
                 if adjuntos:
                     partes.append(self._bloque_adjuntos(adjuntos))
                 for p in anteriores:
@@ -591,6 +649,8 @@ class Oficina:
                 except ErrorModelo as e:
                     entrega = Entrega(t, str(e), ok=False, inicio=inicio)
                 entrega.fin = time.time()
+            ronda.entregas.append(entrega)
+            ronda.entregas.sort(key=lambda e: orden[e.tarea.id])
             if entrega.ok:
                 self._estado(t.id, "entregando")
             self.bus.publicar("entrega", id=t.id, titulo=t.titulo, texto=entrega.texto, ok=entrega.ok)
@@ -600,7 +660,7 @@ class Oficina:
         for t in tareas:   # en orden: cada tarea solo espera a tareas ya creadas
             en_marcha[t.id] = asyncio.create_task(una(t))
         try:
-            return list(await asyncio.gather(*en_marcha.values()))
+            await asyncio.gather(*en_marcha.values())
         except BaseException:
             for tarea in en_marcha.values():
                 tarea.cancel()
@@ -644,8 +704,8 @@ class Oficina:
             self._estado(CAPATAZ, "leyendo", url)
             try:
                 sitio = await asyncio.wait_for(self.lector.leer_sitio(url, cupo), self.topes.segundos_por_web)
-            except (ErrorWeb, TimeoutError) as e:
-                motivo = str(e) if isinstance(e, ErrorWeb) else f"tarda más de {self.topes.segundos_por_web:g} s"
+            except Exception as e:   # una web rara no tira el encargo: se dice y se sigue sin ella
+                motivo = self._motivo(e)
                 fuentes.append((url, f"No se ha podido leer esta dirección: {motivo}."))
                 self._chat(CAPATAZ, f"No he podido leer {url}: {motivo}.")
                 continue
@@ -661,6 +721,15 @@ class Oficina:
             fuentes.extend(await self._capturar(sitio.paginas[0].url))
         return fuentes
 
+    def _motivo(self, e: Exception) -> str:
+        """Por qué no se ha podido leer o capturar una web, dicho para la persona."""
+        if isinstance(e, (ErrorWeb, ErrorCaptura)):
+            return str(e)
+        if isinstance(e, TimeoutError):
+            return f"tarda más de {self.topes.segundos_por_web:g} s"
+        _log.error("Fallo inesperado al abrir una web", exc_info=e)
+        return f"fallo inesperado ({type(e).__name__})"
+
     async def _capturar(self, url: str) -> list[tuple[str, str]]:
         """Capturas de pantalla de la página pedida. Si fallan, se dice y se sigue con el texto."""
         exp = self.actual
@@ -672,8 +741,8 @@ class Oficina:
         self._estado(CAPATAZ, "leyendo", f"capturas de {url}")
         try:
             capturas = await asyncio.wait_for(self.capturador.capturar(url), self.topes.segundos_por_web)
-        except (ErrorCaptura, TimeoutError) as e:
-            motivo = str(e) if isinstance(e, ErrorCaptura) else f"tarda más de {self.topes.segundos_por_web:g} s"
+        except Exception as e:
+            motivo = self._motivo(e)
             self._chat(CAPATAZ, f"No he podido sacar capturas de {url}: {motivo}. Seguimos solo con el texto.")
             return [(f"Capturas de {url}", f"No se pudieron hacer capturas de pantalla: {motivo}.")]
         capturas = capturas[:MAX_CAPTURAS - len(exp.capturas)]
@@ -721,7 +790,7 @@ class Oficina:
     async def _llamar(self, modelo: str, sistema: str, mensajes: list[dict], agente: str = CAPATAZ) -> Respuesta:
         if self.llamadas >= self.topes.llamadas:
             raise Cortado(f"llamadas ({self.topes.llamadas})")
-        if self.coste >= self.topes.dinero:
+        if self.topes.dinero_activo and self.coste >= self.topes.dinero:
             raise Cortado(f"dinero ({self.topes.dinero:g} $)")
         self.llamadas += 1
         fase = sistema.split("]", 1)[0].removeprefix("[fase:") if sistema.startswith("[fase:") else ""
@@ -736,19 +805,36 @@ class Oficina:
         except TimeoutError as e:
             registro.error, registro.fin = f"más de {self.topes.segundos_por_llamada:g} s", time.time()
             raise ErrorModelo(f"{modelo} ha tardado más de {self.topes.segundos_por_llamada:g} s.") from e
-        except BaseException as e:
-            registro.error, registro.fin = str(e) or type(e).__name__, time.time()
+        except asyncio.CancelledError:
+            registro.error, registro.fin = "cancelada", time.time()
             raise
-        coste = self.modelos[modelo].coste(r)
+        except Exception as e:
+            registro.error, registro.fin = str(e) or type(e).__name__, time.time()
+            if isinstance(e, ErrorModelo):
+                if e.uso:
+                    self._apuntar(registro, e.uso)
+                raise
+            # lo que el adaptador no ha previsto (un corte a media respuesta) es un fallo de ese modelo, no del encargo
+            _log.error("Fallo inesperado de %s", modelo, exc_info=e)
+            raise ErrorModelo(f"{modelo} ha fallado a media respuesta ({type(e).__name__}).") from e
         registro.fin, registro.respuesta = time.time(), r.texto
+        self._apuntar(registro, r)
+        return r
+
+    def _apuntar(self, registro: Llamada, r: Respuesta) -> None:
+        """Suma el gasto de una llamada al expediente y a la petición, y lo publica."""
+        modelo = self.modelos[registro.modelo]
+        coste = modelo.coste(r)
         registro.tokens_entrada, registro.tokens_salida, registro.coste = r.tokens_entrada, r.tokens_salida, coste
+        registro.sin_precio = not modelo.con_precio and bool(r.tokens_entrada or r.tokens_salida)
+        self.sin_precio += registro.sin_precio
         self.tokens_entrada += r.tokens_entrada
         self.tokens_salida += r.tokens_salida
         self.coste += coste
         self.bus.publicar("gasto", llamadas=self.llamadas, tope_llamadas=self.topes.llamadas,
                           tokens_entrada=self.tokens_entrada, tokens_salida=self.tokens_salida,
-                          coste=round(self.coste, 4), tope_dinero=self.topes.dinero)
-        return r
+                          coste=round(self.coste, 4), tope_dinero=self.topes.dinero,
+                          tope_dinero_activo=self.topes.dinero_activo, sin_precio=self.sin_precio)
 
     def _chat(self, de: str, texto: str, adjuntos: list[str] | None = None, ronda: int = 0) -> None:
         evento = self.bus.publicar("chat", de=de, texto=texto, adjuntos=adjuntos or [])

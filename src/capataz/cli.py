@@ -38,14 +38,15 @@ def principal() -> None:
         print(f"El modelo {nombre} se queda fuera. {motivo}")
     if modelos:
         modo = "modelos"
-        print(f"Modelos de {ruta}: {', '.join(modelos)}. Capataz: {jefe}.")
+        print(f"Modelos de {ruta}: {', '.join(modelos)}. Capataz: {jefe}. Reparto {registro.reparto}.")
     else:
         modo, jefe = "demo", "demo"
         modelos = {"demo": ModeloDemo()}
         print(f"No hay modelos en {ruta}. Arranco en modo demostración, sin IA. Se añaden desde la página.")
     print(f"Oficina en http://127.0.0.1:{args.puerto}")
-    uvicorn.run(crear_app(Oficina(modelos, jefe, lector=LectorWeb(), capturador=Capturador()), modo, registro=registro), host="127.0.0.1", port=args.puerto,
-                log_level="warning")
+    oficina = Oficina(modelos, jefe, lector=LectorWeb(), capturador=Capturador(),
+                      equipo=registro.equipo() if modo == "modelos" else None, reparto=registro.reparto)
+    uvicorn.run(crear_app(oficina, modo, registro=registro), host="127.0.0.1", port=args.puerto, log_level="warning")
 
 
 if __name__ == "__main__":

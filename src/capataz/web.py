@@ -14,6 +14,7 @@ import re
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -168,7 +169,16 @@ class Ficha(BaseModel):
     capataz: bool = False
     max_tokens: int = 0
     esfuerzo: str = Field(default="", max_length=10)
+    agente: bool = True
     clave: str = Field(default="", max_length=500)
+
+
+class EnEquipo(BaseModel):
+    agente: bool
+
+
+class Reparto(BaseModel):
+    reparto: Literal["manual", "automatico"]
 
 
 class Consulta(BaseModel):
@@ -200,6 +210,8 @@ def crear_app(oficina: Oficina, modo: str, hosts: tuple[str, ...] = HOSTS,
             "modelos": [{"nombre": m.nombre, "para": m.para} for m in oficina.modelos.values()],
             "llamadas": oficina.llamadas,
             "tope_llamadas": oficina.topes.llamadas,
+            "tope_dinero": oficina.topes.dinero,
+            "tope_dinero_activo": oficina.topes.dinero_activo,
         }
 
     @app.get("/api/historial")
@@ -284,6 +296,7 @@ def crear_app(oficina: Oficina, modo: str, hosts: tuple[str, ...] = HOSTS,
         variables = {p["clave_env"] for p in PROVEEDORES} | {e["clave_env"] for e in registro.entradas}
         return {"modelos": registro.lista(), "capataz": oficina.jefe if ahora["modo"] == "modelos" else "",
                 "modo": ahora["modo"], "proveedores": PROVEEDORES, "fichero": str(registro.ruta),
+                "reparto": registro.reparto,
                 # qué variables tienen ya clave guardada. Solo sí o no: la clave no sale de aquí
                 "claves": {v: bool(registro.claves.get(v, "")) for v in sorted(variables) if v}}
 
@@ -291,7 +304,7 @@ def crear_app(oficina: Oficina, modo: str, hosts: tuple[str, ...] = HOSTS,
         """Pone en la oficina lo que dice el fichero. Sin ningún modelo que funcione, vuelve la demostración."""
         modelos, jefe = registro.modelos()
         if modelos:
-            oficina.cambiar_modelos(modelos, jefe)
+            oficina.cambiar_modelos(modelos, jefe, registro.equipo(), registro.reparto)
             ahora["modo"] = "modelos"
         else:
             oficina.cambiar_modelos({"demo": ModeloDemo()}, "demo")
@@ -327,6 +340,15 @@ def crear_app(oficina: Oficina, modo: str, hosts: tuple[str, ...] = HOSTS,
     @app.post("/api/modelos/{nombre}/capataz")
     async def modelo_capataz(nombre: str):
         return cambiar(lambda: registro.hacer_capataz(nombre))
+
+    @app.post("/api/modelos/{nombre}/agente")
+    async def modelo_en_equipo(nombre: str, e: EnEquipo):
+        """Reparto manual: si el capataz puede dar tareas a este modelo."""
+        return cambiar(lambda: registro.poner_agente(nombre, e.agente))
+
+    @app.post("/api/reparto")
+    async def cambiar_reparto(r: Reparto):
+        return cambiar(lambda: registro.poner_reparto(r.reparto))
 
     @app.post("/api/modelos/{nombre}/probar")
     async def probar_modelo(nombre: str):

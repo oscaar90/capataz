@@ -20,19 +20,22 @@ VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,60}")
 RARO = re.compile(r"[\x00-\x1f\x7f]")
 ESFUERZOS = ("", "low", "medium", "high", "xhigh", "max")
 CAMPOS = ("nombre", "tipo", "url", "modelo", "clave_env", "para", "precio_entrada", "precio_salida", "max_tokens",
-          "esfuerzo", "capataz")
+          "esfuerzo", "capataz", "agente")
+REPARTOS = ("manual", "automatico")
 CABECERA = """# Fichero de modelos de Capataz. Lo escribe el panel «Modelos» de la página; también se puede editar a mano
 # con la oficina parada. Las claves no van aquí: «clave_env» es el nombre de la variable que guarda cada una, y se
 # lee del entorno o del llavero. Precios en dólares por millón de tokens.
+# reparto: «manual» (trabajan los modelos que no lleven agente = false) o «automatico» (el capataz elige entre todos).
 """
 
 # Proveedores que ofrece el panel. La dirección es la base a la que se añade /chat/completions.
 PROVEEDORES = [
     {"id": "claude", "nombre": "Claude (Anthropic)", "tipo": "claude", "url": "", "clave_env": "CAPATAZ_CLAVE_CLAUDE",
      "nota": "Con el SDK oficial de Anthropic. Probado el 14/11/2026.",
-     # Precios de la documentación de Anthropic, mirados el 14/11/2026. Se pueden cambiar al añadir el modelo.
-     "precios": {"claude-fable-5-2": [8, 40], "claude-opus-5-5": [4, 20], "claude-sonnet-5-5": [2, 10],
-                 "claude-haiku-5-5": [0.1, 0.5]}},
+     # Precios de la documentación de Anthropic, mirados el 23/12/2026. Se pueden cambiar al añadir el modelo.
+     # El de Haiku 5.5 es para peticiones de hasta 100.000 tokens; por encima cobra cinco veces más.
+     "precios": {"claude-fable-5-2": [8, 40], "claude-opus-5-6": [4, 20], "claude-opus-5-5": [4, 20],
+                 "claude-sonnet-5-6": [2, 10], "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5]}},
     {"id": "gemini", "nombre": "Gemini (Google)", "tipo": "compatible",
      "url": "https://generativelanguage.googleapis.com/v1beta/openai", "clave_env": "CAPATAZ_CLAVE_GEMINI",
      "nota": "Dirección de la documentación de Google (14/11/2026). Sin probar con una clave."},
@@ -73,7 +76,8 @@ def validar(datos: Mapping) -> dict:
     e = {"nombre": texto("nombre"), "tipo": texto("tipo") or "compatible", "url": texto("url", 300).rstrip("/"),
          "modelo": texto("modelo"), "clave_env": texto("clave_env"), "para": texto("para"),
          "precio_entrada": numero("precio_entrada"), "precio_salida": numero("precio_salida"),
-         "max_tokens": int(numero("max_tokens")), "esfuerzo": texto("esfuerzo"), "capataz": bool(datos.get("capataz"))}
+         "max_tokens": int(numero("max_tokens")), "esfuerzo": texto("esfuerzo"), "capataz": bool(datos.get("capataz")),
+         "agente": bool(datos.get("agente", True))}
     if not NOMBRE.fullmatch(e["nombre"]):
         raise EntradaMala("El nombre va con letras sin acento, números, guion, punto o guion bajo, sin espacios.")
     if e["tipo"] not in ("claude", "compatible"):
@@ -93,6 +97,13 @@ def validar(datos: Mapping) -> dict:
     return e
 
 
+def poner_precio_conocido(entrada: dict) -> None:
+    """Un Claude sin precio gastaría sin que se viera: si su precio se conoce, se le pone."""
+    if entrada["tipo"] == "claude" and not (entrada["precio_entrada"] or entrada["precio_salida"]):
+        conocidos = PROVEEDORES[0]["precios"]
+        entrada["precio_entrada"], entrada["precio_salida"] = map(float, conocidos.get(entrada["modelo"], (0, 0)))
+
+
 def _valor(v) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -101,11 +112,14 @@ def _valor(v) -> str:
     return json.dumps(str(v), ensure_ascii=False)   # una cadena de JSON es también una cadena básica de TOML
 
 
-def a_toml(entradas: list[dict]) -> str:
-    bloques = [CABECERA]
+def a_toml(entradas: list[dict], reparto: str = "manual") -> str:
+    bloques = [CABECERA + f"reparto = {_valor(reparto)}\n"]
     for e in entradas:
         lineas = ["[[modelo]]"]
-        lineas += [f"{campo} = {_valor(e[campo])}" for campo in CAMPOS if e.get(campo)]
+        # lo vacío no se escribe; «agente» es al revés, porque lo normal es que un modelo trabaje
+        lineas += [f"{campo} = {_valor(e[campo])}" for campo in CAMPOS if campo != "agente" and e.get(campo)]
+        if not e.get("agente", True):
+            lineas.append("agente = false")
         bloques.append("\n".join(lineas) + "\n")
     return "\n".join(bloques)
 
@@ -117,9 +131,13 @@ class Registro:
         self.fabrica = fabrica
         self.problemas: dict[str, str] = {}   # nombre -> por qué ese modelo no está en la oficina
         self.entradas: list[dict] = []
+        self.reparto = "manual"
         if ruta.is_file():
             with ruta.open("rb") as f:
                 datos = tomllib.load(f)
+            self.reparto = str(datos.get("reparto", "manual"))
+            if self.reparto not in REPARTOS:
+                raise ValueError(f"{ruta}: el reparto {self.reparto!r} no existe. Es manual o automatico.")
             for bruta in datos.get("modelo", []):
                 try:
                     entrada = validar(bruta)
@@ -127,6 +145,7 @@ class Registro:
                     raise ValueError(f"{ruta}: el modelo {bruta.get('nombre')!r} no vale. {e}") from e
                 if self._indice(entrada["nombre"]) is not None:
                     raise ValueError(f"Hay dos modelos con el nombre {entrada['nombre']!r} en {ruta}.")
+                poner_precio_conocido(entrada)
                 self.entradas.append(entrada)
 
     def _indice(self, nombre: str) -> int | None:
@@ -151,6 +170,10 @@ class Registro:
                 jefe = e["nombre"]
         return modelos, jefe or next(iter(modelos), "")
 
+    def equipo(self) -> list[str]:
+        """Los modelos entre los que puede repartir el capataz: en automático, todos; en manual, los marcados."""
+        return [e["nombre"] for e in self.entradas if self.reparto == "automatico" or e["agente"]]
+
     def lista(self) -> list[dict]:
         """Lo que enseña el panel. Dice si hay clave, nunca la clave."""
         return [{**e, "problema": self.problemas.get(e["nombre"], "")} for e in self.entradas]
@@ -158,6 +181,9 @@ class Registro:
     def guardar(self, datos: Mapping, clave: str = "") -> dict:
         """Añade un modelo o sustituye al que tenga ese nombre. Si viene clave, va al llavero."""
         entrada = validar(datos)
+        poner_precio_conocido(entrada)
+        if entrada["tipo"] == "claude" and not (entrada["precio_entrada"] and entrada["precio_salida"]):
+            raise EntradaMala("Pon los dos precios de este modelo: sin ellos, lo que gaste no se ve en ningún sitio.")
         clave = clave.strip()
         if clave:
             if not entrada["clave_env"]:
@@ -193,8 +219,23 @@ class Registro:
         self._escribir()
         return True
 
+    def poner_agente(self, nombre: str, agente: bool) -> bool:
+        """Mete o saca un modelo del equipo del reparto manual. Al capataz no le quita el puesto."""
+        i = self._indice(nombre)
+        if i is None:
+            return False
+        self.entradas[i]["agente"] = agente
+        self._escribir()
+        return True
+
+    def poner_reparto(self, reparto: str) -> None:
+        if reparto not in REPARTOS:
+            raise EntradaMala("El reparto es manual o automatico.")
+        self.reparto = reparto
+        self._escribir()
+
     def _escribir(self) -> None:
         self.ruta.parent.mkdir(parents=True, exist_ok=True)
         temporal = self.ruta.with_name(self.ruta.name + ".tmp")
-        temporal.write_text(a_toml(self.entradas), encoding="utf-8")
+        temporal.write_text(a_toml(self.entradas, self.reparto), encoding="utf-8")
         os.replace(temporal, self.ruta)

@@ -57,6 +57,11 @@ h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
   background: var(--aviso-fondo); color: var(--aviso);
   border-radius: 6px; padding: 2px 10px; font-size: 13px;
 }
+.apagado {                         /* algo que existe pero está desactivado */
+  color: var(--tenue); font-size: 13px; opacity: 0.75;
+  border: 1px dashed var(--linea); border-radius: 999px; padding: 1px 10px;
+}
+.apagado[hidden] { display: none; }
 .marco {
   position: relative; flex: 1; min-height: 0;
   border: 1px solid var(--linea); border-radius: 10px; overflow: hidden; background: var(--panel);
@@ -158,6 +163,10 @@ dialog h2 { font-size: 18px; margin: 0; }
 dialog h3 { font-size: 15px; margin: 0 0 10px; }
 .equis { border: 0; background: none; color: var(--tenue); font-size: 22px; padding: 0 8px; }
 
+#reparto { border: 1px solid var(--linea); border-radius: 10px; margin: 12px 0 10px; padding: 8px 12px 10px; }
+#reparto legend { font-size: 13px; color: var(--tenue); padding: 0 6px; }
+#reparto label { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 3px 0; cursor: pointer; }
+#lista-modelos .en-equipo { display: inline-flex; margin-top: 4px; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 #lista-modelos { list-style: none; margin: 10px 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 #lista-modelos li {
   border: 1px solid var(--linea); border-radius: 10px; padding: 10px 12px;

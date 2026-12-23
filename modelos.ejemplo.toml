@@ -9,13 +9,19 @@
 #               si no está, del llavero (secret-tool store servicio capataz variable <NOMBRE>)
 #   para        para qué sirve; el capataz lo lee para decidir a quién manda cada tarea
 #   capataz     true en el que hace de capataz. Si no lo marca ninguno, lo es el primero
-#   precio_entrada, precio_salida   dólares por millón de tokens, para el tope de dinero. Sin precio no cuenta
+#   agente      false para que no reciba tareas en el reparto manual. Sin ponerlo, trabaja
+#   precio_entrada, precio_salida   dólares por millón de tokens. Sin precio, su gasto no se suma
 #
 # Las url, los identificadores de modelo y los precios son de cada proveedor: cópialos de su documentación.
 #
 # Claude va con tipo = "claude" y sin url (usa el SDK oficial de Anthropic). Admite además
 #   max_tokens  máximo de la respuesta (32000 si no se pone; el pensamiento del modelo también cuenta)
 #   esfuerzo    low, medium, high, xhigh o max; sin ponerlo, el que traiga el modelo
+
+# Quién elige el modelo de cada tarea:
+#   manual       trabajan los modelos que no lleven agente = false, y el capataz reparte entre ellos
+#   automatico   tú eliges solo el capataz; él escoge entre todos los que tengan su clave
+reparto = "manual"
 
 [[modelo]]
 nombre = "local"

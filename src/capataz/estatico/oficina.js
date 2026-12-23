@@ -136,7 +136,10 @@ function aplicar(ev, alInstante) {
       const tokens = ev.tokens_entrada + ev.tokens_salida;
       $("gasto").textContent = `${ev.llamadas} de ${ev.tope_llamadas} llamadas` +
         (tokens ? ` · ${tokens.toLocaleString("es-ES")} tokens` : "") +
-        (ev.coste ? ` · ${ev.coste.toFixed(2).replace(".", ",")} de ${String(ev.tope_dinero).replace(".", ",")} $` : "");
+        (ev.coste ? ` · ${ev.coste.toFixed(2).replace(".", ",")}` +
+          (ev.tope_dinero_activo === false ? " $" : ` de ${String(ev.tope_dinero).replace(".", ",")} $`) : "") +
+        (ev.sin_precio ? ` · ${ev.sin_precio} llamada${ev.sin_precio === 1 ? "" : "s"} sin precio` : "");
+      $("gasto").title = ev.sin_precio ? "Llamadas a modelos sin precio puesto: su coste no está sumado" : "";
       break;
     }
   }
@@ -686,6 +689,11 @@ async function arrancar() {
     const estado = await (await fetch("api/estado")).json();
     $("demo").hidden = estado.modo !== "demo";
     capatazModelo = estado.capataz;
+    if (estado.tope_dinero_activo === false) {           // apagado, pero a la vista para no olvidarlo
+      $("tope-dinero").textContent = `Tope de ${String(estado.tope_dinero).replace(".", ",")} $: desactivado`;
+      $("tope-dinero").title = "Vale por mensaje. Se enciende con dinero_activo en Topes (oficina.py)";
+      $("tope-dinero").hidden = false;
+    }
     const historial = await (await fetch("api/historial")).json();
     for (const ev of historial) aplicar(ev, true);   // lo ya pasado se coloca sin animar
   } catch {

@@ -128,6 +128,13 @@ class _Extractor(HTMLParser):
         self.enlaces: list[tuple[str, str]] = []
         self._enlace: tuple[str, int] | None = None
 
+    def _absoluta(self, href: str) -> str:
+        """La dirección completa de un enlace. Vacía si está mal escrito (`http://[foo`): uno roto no tira la página."""
+        try:
+            return urljoin(self.base, href) if href else ""
+        except ValueError:
+            return ""
+
     def handle_starttag(self, tag, attrs):
         a = {k: (v or "") for k, v in attrs}
         if tag == "title":
@@ -139,7 +146,7 @@ class _Extractor(HTMLParser):
                 self.descripcion = " ".join(a.get("content", "").split())
             return
         if tag == "base" and a.get("href"):
-            self.base = urljoin(self.base, a["href"])
+            self.base = self._absoluta(a["href"]) or self.base
             return
         if tag in self.SALTAR:
             self.saltando += 1
@@ -159,8 +166,8 @@ class _Extractor(HTMLParser):
             self.partes.append(f" [campo: {' '.join(nombre.split())}] ")
         elif tag in self.SEPARAR:
             self.partes.append(" ")
-        if tag == "a" and a.get("href", "").strip():
-            self._enlace = (urljoin(self.base, a["href"].strip()), len(self.partes))
+        if tag == "a" and (destino := self._absoluta(a.get("href", "").strip())):
+            self._enlace = (destino, len(self.partes))
 
     def handle_endtag(self, tag):
         if tag == "title":

@@ -52,10 +52,15 @@ def _dinero(d: float) -> str:
 
 
 def _entregas_finales(exp: Expediente) -> list[Entrega]:
-    """Las entregas de las que no parte ninguna otra: lo que queda al final del encargo."""
+    """Lo que queda al final del encargo: las entregas buenas que ninguna ronda posterior ha sustituido.
+
+    Que otra tarea de la misma ronda la use (una revisión, por ejemplo) no la sustituye, y una corrección que ha
+    fallado o no ha llegado a entregarse tampoco.
+    """
     todas = [e for r in exp.rondas for e in r.entregas]
-    usadas = {d for r in exp.rondas for t in r.tareas for d in t.depende_de}
-    return [e for e in todas if e.ok and e.tarea.id not in usadas]
+    ronda_de = {e.tarea.id: e.tarea.ronda for e in todas}
+    sustituidas = {d for e in todas if e.ok for d in e.tarea.depende_de if ronda_de.get(d, 0) < e.tarea.ronda}
+    return [e for e in todas if e.ok and e.tarea.id not in sustituidas]
 
 
 def _color_modelos(exp: Expediente) -> dict[str, str]:
@@ -185,8 +190,16 @@ def _costes(exp: Expediente, colores: dict[str, str]) -> str:
     entrada = sum(ll.tokens_entrada for ll in exp.llamadas)
     salida = sum(ll.tokens_salida for ll in exp.llamadas)
     motivos = {r.n: r.motivo for r in exp.rondas}
+    sin_precio = sum(ll.sin_precio for ll in exp.llamadas)
+    sin_dato = sum(bool(ll.error) and not ll.tokens_entrada and not ll.tokens_salida for ll in exp.llamadas)
+    huecos = ""
+    if sin_precio:
+        huecos += (f'<p class="aviso">Llamadas a modelos sin precio puesto: {sin_precio}. Su coste no está sumado.</p>')
+    if sin_dato:
+        huecos += (f'<p class="aviso">Llamadas que fallaron o se cortaron sin decir cuántos tokens gastaron: {sin_dato}. '
+                   'Si el proveedor las cobra, no están sumadas.</p>')
     return (
-        '<div class="rejilla3">'
+        f'{huecos}<div class="rejilla3">'
         f'<div class="caja"><h4>Por modelo</h4>{_barras([(m, v, colores.get(m, "#888")) for m, v in por_modelo.items()], _dinero)}</div>'
         f'<div class="caja"><h4>Por fase</h4>{_barras([(_FASES.get(f, f), v, "var(--acento)") for f, v in por_fase.items()], _dinero)}</div>'
         f'<div class="caja"><h4>Por ronda</h4>{_barras([(f"{n} · {motivos.get(n, "")}", v, "var(--acento2)") for n, v in por_ronda.items()], _dinero)}</div>'
@@ -326,7 +339,7 @@ def generar(exp: Expediente) -> str:
 <section id="prompts"><h2>5. Prompts</h2><p class="nota">Cada llamada tal como salió: instrucciones de sistema, lo que se le pasó y lo que contestó. Las fuentes van dentro de cada petición.</p>{_prompts(exp, colores)}</section>
 <section id="pendientes"><h2>6. Pendientes</h2>{_pendientes(exp)}</section>
 <section id="final" class="destacada"><h2>7. Informe final</h2>
-  <p class="nota">Las entregas de las que no parte ninguna otra, es decir, lo que queda al final del encargo.</p>
+  <p class="nota">Las entregas que ninguna ronda posterior ha sustituido, es decir, lo que queda al final del encargo.</p>
   {"".join(_entrega(e, abierta=True) for e in finales) or '<p class="nota">No hay ninguna entrega final.</p>'}
 </section>
 <section id="anexo"><h2>Anexo</h2>

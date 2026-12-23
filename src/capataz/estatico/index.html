@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capataz</title>
-<link rel="stylesheet" href="estilo.css?v=20261118-1">
+<link rel="stylesheet" href="estilo.css?v=20261223-2">
 </head>
 <body>
 <main>
@@ -13,6 +13,7 @@
       <h1>Capataz</h1>
       <span id="fase" class="chapa">libre</span>
       <span id="gasto" class="dato"></span>
+      <span id="tope-dinero" class="apagado" hidden></span>
       <span id="demo" class="aviso" hidden>Modo demostración, sin IA conectada</span>
       <button id="abrir-informes" type="button" class="secundario">Informes</button>
       <button id="abrir-modelos" type="button" class="secundario">Modelos</button>
@@ -86,6 +87,14 @@
     <h2 id="titulo-modelos">Modelos</h2>
     <button id="cerrar-modelos" type="button" class="equis" aria-label="Cerrar">×</button>
   </div>
+  <fieldset id="reparto" hidden>
+    <legend>Quién elige el modelo de cada tarea</legend>
+    <label><input type="radio" name="reparto" value="manual">
+      <span><b>Manual.</b> Tú marcas qué modelos trabajan y el capataz reparte solo entre ellos.</span></label>
+    <label><input type="radio" name="reparto" value="automatico">
+      <span><b>Automático.</b> Tú eliges solo el capataz. Él escoge para cada tarea entre todos los modelos que tengan su
+        clave puesta.</span></label>
+  </fieldset>
   <p id="modelos-aviso" class="dato"></p>
   <ul id="lista-modelos"></ul>
 
@@ -133,7 +142,7 @@
     <p id="m-error" class="error" role="alert" hidden></p>
   </form>
 </dialog>
-<script src="oficina.js?v=20261118-1"></script>
-<script src="modelos.js"></script>
+<script src="oficina.js?v=20261223-2"></script>
+<script src="modelos.js?v=20261223-2"></script>
 </body>
 </html>
