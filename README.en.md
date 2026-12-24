@@ -67,8 +67,8 @@ whether the team is worth it compared with a single model. That is what I am goi
 - The money cap is off by default. What limits a request is 30 calls, 6 tasks and the time per call.
 - With Gemini, the cost shown is lower than the real one, because thinking tokens are not counted.
 - When reviewing, the foreman does not know which model did each task.
-- The filter for web page screenshots does not check redirects. Do not mention pages you do not trust.
-- The downloaded report loads external images that a model may have put in its text.
+- Only Claude models can see the web page screenshots.
+- If you restart the office with the page open, reload it.
 - Only tested on Linux.
 
 ## Privacy
@@ -82,7 +82,7 @@ send them.
 - [How it works inside](docs/funcionamiento.md) (in Spanish)
 - [Rules for the agents that work on this code](AGENTS.md) (in Spanish)
 
-The 147 tests use fake models. They do not call any AI or touch the network.
+The 153 tests use fake models. They do not call any AI or touch the network.
 
 ```sh
 uv run pytest -q

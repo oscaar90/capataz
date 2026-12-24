@@ -2,7 +2,8 @@
 
 Va todo dentro (estilos, el poco JavaScript y las capturas), sin nada que cargar de fuera, para que se abra sin red y
 no avise a nadie al abrirlo. El texto de los modelos se escapa siempre; el Markdown de las entregas se pasa a HTML sin
-admitir HTML propio ni enlaces peligrosos.
+admitir HTML propio, enlaces peligrosos ni imágenes, que quedan como enlace. La política del navegador va dentro del
+fichero para que valga también cuando se abre descargado.
 """
 
 from __future__ import annotations
@@ -15,7 +16,10 @@ from markdown_it import MarkdownIt
 
 from .oficina import CAPATAZ, Entrega, Expediente, Llamada
 
-_MD = MarkdownIt("commonmark", {"html": False, "breaks": False}).enable(["table", "strikethrough"])
+_MD = MarkdownIt("commonmark", {"html": False, "breaks": False}).enable(["table", "strikethrough"]).disable("image")
+# el informe solo lleva su propio estilo, su propio script y las capturas: nada de fuera
+POLITICA = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
+            "base-uri 'none'; form-action 'none'")
 _COLORES = ["#3b6ea8", "#b0603a", "#3f8f6b", "#8a5fb0", "#b08a2e", "#4c8c9c", "#a8456a", "#6b7d3a"]
 _FASES = {"afinar": "Afinar", "planificar": "Repartir", "trabajar": "Trabajar", "revisar": "Revisar"}
 
@@ -299,6 +303,7 @@ def generar(exp: Expediente) -> str:
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{POLITICA}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Capataz">
 <title>Encargo {exp.id} · Capataz</title>

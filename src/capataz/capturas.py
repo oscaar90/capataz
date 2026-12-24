@@ -1,8 +1,9 @@
 """Capturas de pantalla de una web, en escritorio y en móvil, para que el equipo vea cómo es.
 
 Abre la página pedida con un Chromium sin ventana (Playwright), en un perfil nuevo y vacío: sin las cookies ni las
-sesiones de nadie. Cada petición que hace la página pasa por el mismo filtro que el lector de texto, así que no puede
-tocar la propia máquina ni la red local. Sin service workers, sin descargas y sin websockets.
+sesiones de nadie. Todas sus conexiones salen por un túnel de la oficina que solo llega a direcciones públicas
+(`tunel.py`), así que la página no puede tocar la propia máquina ni la red local, tampoco con una redirección. Sin
+service workers, sin descargas y sin websockets.
 
 El navegador ejecuta el JavaScript de la web solo si arranca aislado (el sandbox de Chromium). Si el sistema no deja
 aislarlo, como pasa en Ubuntu con AppArmor restringiendo los espacios de nombres sin privilegios, abre la página sin
@@ -15,9 +16,11 @@ import asyncio
 import base64
 import re
 from dataclasses import dataclass
+from typing import Callable
 from urllib.parse import urlsplit
 
 from .lector_web import ErrorWeb, LectorWeb
+from .tunel import Tunel
 
 VISTAS = (
     # nombre, ancho, alto, escala, móvil, pantallas que se capturan
@@ -27,6 +30,7 @@ VISTAS = (
 CALIDAD_JPEG = 70
 SEGUNDOS_CARGA = 30
 PAUSA_TRAS_CARGAR = 1.5   # animaciones de entrada
+SIN_UDP = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"   # WebRTC no iría por el túnel
 
 
 @dataclass
@@ -58,8 +62,9 @@ class ErrorCaptura(RuntimeError):
 
 
 class Capturador:
-    def __init__(self, lector: LectorWeb | None = None):
+    def __init__(self, lector: LectorWeb | None = None, tunel: Callable[..., Tunel] = Tunel):
         self._lector = lector or LectorWeb()   # solo para comprobar que cada dirección es pública
+        self._tunel = tunel
         self._publicos: dict[str, bool] = {}
         self.sandbox: bool | None = None       # se sabe al primer arranque
 
@@ -85,8 +90,8 @@ class Capturador:
         if not await self._publica(url):
             raise ErrorCaptura("la dirección no es pública")
         try:
-            async with async_playwright() as p:
-                navegador = await self._arrancar(p)
+            async with self._tunel(self._lector._resolver) as tunel, async_playwright() as p:
+                navegador = await self._arrancar(p, tunel.servidor)
                 try:
                     capturas: list[Captura] = []
                     for vista in VISTAS:
@@ -98,15 +103,16 @@ class Capturador:
             primera = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
             raise ErrorCaptura(f"el navegador ha fallado ({primera[:160]})") from e
 
-    async def _arrancar(self, p):
+    async def _arrancar(self, p, servidor: str):
+        opciones = {"proxy": {"server": servidor}, "args": [SIN_UDP]}
         if self.sandbox is not False:
             try:
-                navegador = await p.chromium.launch(chromium_sandbox=True)
+                navegador = await p.chromium.launch(chromium_sandbox=True, **opciones)
                 self.sandbox = True
                 return navegador
             except Exception:
                 self.sandbox = False
-        return await p.chromium.launch(chromium_sandbox=False)
+        return await p.chromium.launch(chromium_sandbox=False, **opciones)
 
     async def _vista(self, navegador, url: str, vista: str, ancho: int, alto: int, escala: int, movil: bool,
                      pantallas: int) -> list[Captura]:
@@ -115,7 +121,7 @@ class Capturador:
             viewport={"width": ancho, "height": alto}, device_scale_factor=escala, is_mobile=movil, has_touch=movil,
             java_script_enabled=con_js, accept_downloads=False, service_workers="block", locale="es-ES")
         try:
-            async def filtrar(ruta):
+            async def filtrar(ruta):   # primera barrera; no ve las redirecciones, que las para el túnel
                 if await self._publica(ruta.request.url):
                     await ruta.continue_()
                 else:

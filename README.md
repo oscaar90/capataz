@@ -66,8 +66,8 @@ el equipo compensa frente a un modelo solo. Es lo siguiente que voy a medir.
 - El tope de dinero viene desactivado. Lo que frena una petición son 30 llamadas, 6 tareas y el tiempo de cada llamada.
 - Con Gemini, el coste que se ve es menor que el real, porque no se cuentan los tokens que gasta en pensar.
 - Al revisar, el capataz no sabe qué modelo hizo cada tarea.
-- El filtro de las capturas de webs no comprueba las redirecciones. No cites páginas de las que no te fíes.
-- El informe descargado carga las imágenes externas que un modelo haya puesto en su texto.
+- Las capturas de las webs solo las ven los modelos de Claude.
+- Si reinicias la oficina con la página abierta, recárgala.
 - Solo está probado en Linux, y la página está en español.
 
 ## Privacidad
@@ -80,7 +80,7 @@ los adjuntos, que va a los proveedores de los modelos que conectes. No pongas ah
 - [Cómo funciona por dentro](docs/funcionamiento.md)
 - [Normas para los agentes que trabajan en este código](AGENTS.md)
 
-Las 147 pruebas usan modelos de mentira. No llaman a ninguna IA ni salen a la red.
+Las 153 pruebas usan modelos de mentira. No llaman a ninguna IA ni salen a la red.
 
 ```sh
 uv run pytest -q

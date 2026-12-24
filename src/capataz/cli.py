@@ -46,7 +46,9 @@ def principal() -> None:
     print(f"Oficina en http://127.0.0.1:{args.puerto}")
     oficina = Oficina(modelos, jefe, lector=LectorWeb(), capturador=Capturador(),
                       equipo=registro.equipo() if modo == "modelos" else None, reparto=registro.reparto)
-    uvicorn.run(crear_app(oficina, modo, registro=registro), host="127.0.0.1", port=args.puerto, log_level="warning")
+    # Una página abierta mantiene un flujo de eventos que no acaba nunca: sin este límite, Ctrl+C lo esperaría siempre.
+    uvicorn.run(crear_app(oficina, modo, registro=registro), host="127.0.0.1", port=args.puerto, log_level="warning",
+                timeout_graceful_shutdown=1)
 
 
 if __name__ == "__main__":

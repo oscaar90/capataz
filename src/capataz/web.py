@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .claves import SinLlavero
 from .demo import ModeloDemo
+from .informe import POLITICA
 from .informe import generar as generar_informe
 from .modelos import ErrorModelo, listar_disponibles
 from .oficina import Oficina
@@ -276,9 +277,7 @@ def crear_app(oficina: Oficina, modo: str, hosts: tuple[str, ...] = HOSTS,
             return error("No hay ningún encargo con ese número en esta sesión.", 404)
         nombre = f"capataz-encargo-{exp.id}-{datetime.fromtimestamp(exp.inicio).strftime('%Y%m%d-%H%M')}.html"
         cabeceras = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-                     # el informe solo lleva su propio estilo y su propio script: nada de fuera
-                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                                                "script-src 'unsafe-inline'; img-src data:"}
+                     "Content-Security-Policy": POLITICA}
         if not ver:
             cabeceras["Content-Disposition"] = f'attachment; filename="{nombre}"'
         return HTMLResponse(generar_informe(exp), headers=cabeceras)

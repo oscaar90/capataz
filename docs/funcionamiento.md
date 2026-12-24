@@ -74,21 +74,20 @@ avisa; para esas sirven las capturas.
 
 De la página pedida se sacan capturas con un Chromium sin ventana (Playwright): 3 pantallas de escritorio (1440 px) y 2
 de móvil (390 px), unos 5 segundos y unos 400 KB. Las ven el capataz al afinar, repartir y revisar, y las tareas que él
-marca como de diseño, siempre que su modelo lea imágenes (los Claude sí; uno compatible, si su entrada del fichero de
-modelos lleva `imagenes = true`). Cada captura son unos 1.500 tokens en cada llamada que la lleva. Como mucho 10 por
+marca como de diseño, si su modelo es un Claude. Los demás reciben de momento solo el texto. Cada captura son unos 1.500 tokens en cada llamada que la lleva. Como mucho 10 por
 encargo (`MAX_CAPTURAS`).
 
-El navegador abre la página en un perfil vacío, sin cookies ni sesiones, sin service workers, descargas ni websockets, y
-cada petición pasa por el mismo filtro de direcciones públicas que el lector. Solo ejecuta el JavaScript de la web si
-arranca aislado (sandbox de Chromium). Si no puede, las capturas salen **sin JavaScript** y lo dicen. Pasa por ejemplo
-en Ubuntu cuando restringe los espacios de nombres sin privilegios (`kernel.apparmor_restrict_unprivileged_userns = 1`).
+El navegador abre la página en un perfil vacío, sin cookies ni sesiones, sin service workers, descargas ni websockets.
+Todas sus conexiones salen por un túnel de la propia oficina (`tunel.py`), que resuelve cada nombre, comprueba que es una
+dirección pública y conecta con la que ha comprobado. Una redirección o un nombre que cambie de dirección no llegan a tu
+equipo ni a tu red local.
+
+Solo ejecuta el JavaScript de la web si arranca aislado (sandbox de Chromium). Si no puede, las capturas salen **sin
+JavaScript** y lo dicen, y de una página muy corta puede no salir ninguna. Pasa por ejemplo en Ubuntu cuando restringe los espacios de nombres sin privilegios (`kernel.apparmor_restrict_unprivileged_userns = 1`).
 Para tenerlas con JavaScript hace falta un perfil de AppArmor para el binario de Playwright, que es un cambio del sistema.
 
-El filtro tiene un hueco conocido: Playwright solo avisa de la primera dirección de cada cadena de redirecciones, así que
-un marco de la página que redirija a una dirección interna no se comprueba en cada salto.
-
-Las capturas son opcionales. El navegador vive en `~/.cache/ms-playwright`, fuera del repositorio, y se instala con `uv run playwright install --only-shell
-chromium`; al instalar, Playwright borra de esa carpeta las versiones que ya no usa ninguna instalación.
+Las capturas son opcionales. El navegador vive en `~/.cache/ms-playwright`, fuera del repositorio, y se instala con
+`uv run playwright install --only-shell chromium`. Al instalar, Playwright borra de esa carpeta las versiones que ya no usa ninguna instalación.
 
 ## Seguir un encargo e informes
 
@@ -105,8 +104,8 @@ el siguiente mensaje sigue desde ahí sabiendo qué quedó sin hacer. Las llamad
 cancelan y su trabajo se pierde.
 
 Cada encargo guarda cada llamada tal cual (instrucciones, mensajes, respuesta, tokens, coste y tiempo). Al acabar, el
-chat da el enlace al informe y el botón **Informes** lista los de la sesión. El informe es un único HTML sin nada de
-fuera: resumen con cifras, la conversación y las capturas, el reparto por rondas, un cronograma de llamadas, los costes
+chat da el enlace al informe y el botón **Informes** lista los de la sesión. El informe es un único HTML que no carga nada
+de fuera, y las imágenes que ponga un modelo salen como enlace: resumen con cifras, la conversación y las capturas, el reparto por rondas, un cronograma de llamadas, los costes
 por modelo, fase y ronda, cada prompt, los pendientes y las entregas finales. Los encargos viven en memoria: al parar la
 oficina se pierden, así que descarga lo que quieras guardar.
 
@@ -129,13 +128,14 @@ mira antes de cada llamada, y las que estén en marcha en ese momento se cancela
 | `src/capataz/registro.py` | El fichero de modelos visto desde el panel: validar, guardar, quitar y la lista de proveedores |
 | `src/capataz/claves.py` | Lectura y guardado de claves en el entorno y en el llavero (`secret-tool`) |
 | `src/capataz/capturas.py` | Capturas de la web con Playwright, con el filtro de direcciones y sin JavaScript si no hay sandbox |
+| `src/capataz/tunel.py` | El único camino a la red del navegador de las capturas. Solo conecta con direcciones públicas |
 | `src/capataz/informe.py` | El informe de un encargo en un HTML que se basta solo |
 | `src/capataz/lector_web.py` | Lectura de las webs pedidas en el mensaje: busca las direcciones, comprueba que son públicas, descarga y pasa el HTML a texto |
 | `src/capataz/demo.py` | El modelo de demostración |
 | `src/capataz/eventos.py` | Bus de eventos numerados. Todo lo que se ve en la página sale de aquí |
 | `src/capataz/web.py` | La web local: página, mensaje, parar, estado, historial, eventos en vivo (SSE) y la API del panel de modelos |
 | `src/capataz/estatico/` | La página: `oficina.js` dibuja la sala en un lienzo y mueve los muñecos con los eventos; `modelos.js` es el panel de modelos |
-| `tests/` | 147 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección, el informe, los cortes, el gasto y el reparto |
+| `tests/` | 153 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección, el informe, los cortes, el gasto, el reparto, el túnel de las capturas y el cierre con Ctrl+C |
 
 Solo escucha en `127.0.0.1` y rechaza peticiones con otro nombre de host o desde otra página.
 
