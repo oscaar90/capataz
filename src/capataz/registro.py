@@ -38,7 +38,7 @@ PROVEEDORES = [
                  "claude-sonnet-5-6": [2, 10], "claude-sonnet-5-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5]}},
     {"id": "gemini", "nombre": "Gemini (Google)", "tipo": "compatible",
      "url": "https://generativelanguage.googleapis.com/v1beta/openai", "clave_env": "CAPATAZ_CLAVE_GEMINI",
-     "nota": "Dirección de la documentación de Google (14/11/2026). Sin probar con una clave."},
+     "nota": "Dirección de la documentación de Google. Probado el 23/12/2026 con una clave gratuita."},
     {"id": "grok", "nombre": "Grok (xAI)", "tipo": "compatible", "url": "https://api.x.ai/v1",
      "clave_env": "CAPATAZ_CLAVE_GROK",
      "nota": "Dirección de la documentación de xAI (14/11/2026). Sin probar con una clave."},
