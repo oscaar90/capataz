@@ -44,6 +44,10 @@ modelo de la lista que da el proveedor y se pulsa «Guardar y probar», que hace
 La clave va del navegador a la oficina y de ahí al llavero del sistema; no se guarda en el fichero ni vuelve a la
 página. Los cambios valen al momento, pero solo entre encargos.
 
+Caben varios proveedores a la vez. El panel los lista con el estado de su clave y los modelos que hay de cada uno. La
+clave de cada proveedor se pone una vez y vale para todos sus modelos; cada modelo se añade por separado, con el botón
+«Añadir modelo» de su proveedor.
+
 El panel escribe `~/.config/capataz/modelos.toml` (o la ruta de `$CAPATAZ_MODELOS` o de `--modelos`), que también se
 puede editar a mano con la oficina parada, partiendo de `modelos.ejemplo.toml`. Al guardar desde el panel el fichero se
 reescribe entero y los comentarios puestos a mano se pierden. Un modelo al que le falta la clave se queda fuera de la
@@ -62,7 +66,8 @@ Se elige en el panel **Modelos** y se guarda en el fichero (`reparto`):
   cada uno, entre todos los que tienen su clave, viendo de cada uno la versión, el precio y para qué sirve, si se ha
   puesto.
 
-En los dos, el chat dice qué modelo se lleva cada tarea. Si el capataz nombra uno que no está en el equipo, la tarea va
+En los dos, el chat y el informe dicen qué modelo se lleva cada tarea y por qué, y en automático también por qué se quedan
+fuera los demás. Es la explicación que da el capataz, no una comprobación. Si el capataz nombra uno que no está en el equipo, la tarea va
 al capataz, o al primer modelo del equipo si el capataz no trabaja.
 
 La clave de cada modelo se busca en el entorno y, si no está, en el llavero. A mano:
@@ -122,6 +127,8 @@ chromium`; al instalar, Playwright borra de esa carpeta las versiones que ya no 
 
 Cuando el capataz da el parte, lo separa en lo que el equipo puede arreglar solo y lo que es tuyo. Si hay algo del
 equipo, lanza una ronda de corrección (una como mucho, `Topes.rondas_correccion`) que parte de las entregas ya hechas.
+Cada tarea dice a qué entregas sustituye. Las demás siguen valiendo: el capataz las relee antes de dar el parte de la
+corrección y salen en las entregas finales del informe.
 Después, lo que escribas sigue el mismo encargo: el capataz sabe lo pedido, el parte y las entregas, y el equipo
 corrige o amplía sobre ellas. El enlace «Empezar uno nuevo», encima del cuadro de texto, abre otro. El tope de
 llamadas vale para cada petición tuya con su corrección; el informe da el total.
@@ -169,7 +176,7 @@ vuelto a lanzar.
 | `src/capataz/eventos.py` | Bus de eventos numerados. Todo lo que se ve en la página sale de aquí |
 | `src/capataz/web.py` | La web local: página, mensaje, parar, estado, historial, eventos en vivo (SSE) y la API del panel de modelos |
 | `src/capataz/estatico/` | La página: `oficina.js` dibuja la sala en un lienzo y mueve los muñecos con los eventos; `modelos.js` es el panel de modelos |
-| `tests/` | 133 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección, el informe, los cortes, el gasto y el reparto |
+| `tests/` | 147 pruebas con modelos, llavero, servidor web y capturador de mentira: recorrido completo, dependencias, plan mal formado, topes, fallos, parada, la API, el adaptador de Claude, el registro, el panel, la lectura de webs, las capturas, seguir un encargo, la corrección, el informe, los cortes, el gasto y el reparto |
 
 Solo escucha en `127.0.0.1` y rechaza peticiones con otro nombre de host o desde otra página.
 

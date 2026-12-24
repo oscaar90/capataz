@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import tomllib
 
 import pytest
 from fastapi.testclient import TestClient
 
 from capataz.demo import ModeloDemo
+from capataz.informe import generar
 from capataz.oficina import Oficina
 from capataz.registro import EntradaMala, Registro
 from capataz.web import crear_app
 
-from conftest import LISTO, LlaveroDeMentira, ModeloGuion, fabrica_de_mentira, plan, tarea
+from conftest import LISTO, LlaveroDeMentira, ModeloGuion, fabrica_de_mentira, tarea
 
 CLAUDE = {"nombre": "opus", "tipo": "claude", "modelo": "claude-opus-5-6", "clave_env": "CLAVE_DE_PRUEBA"}
 GEMINI = {"nombre": "gemini", "url": "https://proveedor.invalid/v1", "modelo": "gemini-inventado",
@@ -71,10 +73,10 @@ def test_un_claude_sin_precio_coge_el_conocido_y_si_no_se_conoce_se_pide(tmp_pat
 
 # --- lo que hace el capataz ------------------------------------------------------------------------------------------
 
-def encargo(reparto: str, equipo: list[str] | None, *tareas: dict) -> tuple[Oficina, str]:
+def encargo(reparto: str, equipo: list[str] | None, *tareas: dict, **mas) -> tuple[Oficina, str]:
     """Hace un encargo y devuelve la oficina y las instrucciones que recibió el capataz al repartir."""
     async def prueba():
-        jefe = ModeloGuion("jefe", afinar=LISTO, planificar=plan(*tareas))
+        jefe = ModeloGuion("jefe", afinar=LISTO, planificar=json.dumps({"tareas": list(tareas), **mas}))
         gemini, local = ModeloGuion("gemini"), ModeloGuion("local")
         gemini.modelo, gemini.precio_entrada, gemini.precio_salida = "gemini-inventado", 1.5, 6
         oficina = Oficina({"jefe": jefe, "gemini": gemini, "local": local}, "jefe", equipo=equipo, reparto=reparto)
@@ -109,6 +111,56 @@ def test_en_automatico_elige_entre_todos_y_sabe_version_y_precio():
     assert "- local: pruebas. Precio sin poner" in sistema
     assert modelos_usados(oficina) == ["gemini", "local", "jefe"]
     assert "1. Rol a (gemini): Tarea a" in oficina.bus.de_tipo("chat")[-2]["texto"]   # y dice a quién ha elegido
+
+
+def test_el_capataz_explica_a_quien_elige_y_a_quien_deja_fuera():
+    oficina, sistema = encargo("automatico", None, tarea("a", modelo="local", por_que="es corta <b>y</b> barata"),
+                               sin_usar="gemini: no se sabe para qué sirve.")
+    assert "«por_que»" in sistema and '"sin_usar": "..."}' in sistema and "tu propio\nproveedor" in sistema
+    reparto = oficina.bus.de_tipo("chat")[-2]["texto"]
+    assert "1. Rol a (local): Tarea a\n    Por qué: es corta <b>y</b> barata" in reparto
+    assert reparto.endswith("Sin usar: gemini: no se sabe para qué sirve.")
+    pagina = generar(oficina.actual)
+    assert "Por qué local: es corta &lt;b&gt;y&lt;/b&gt; barata" in pagina
+    assert "Modelos sin usar: gemini: no se sabe para qué sirve." in pagina
+
+
+def test_en_manual_explica_la_eleccion_pero_no_habla_de_los_demas():
+    oficina, sistema = encargo("manual", ["local"], tarea("a", modelo="local", por_que="es corta"), sin_usar="gemini, no.")
+    assert "«por_que»" in sistema and "sin_usar" not in sistema
+    assert "Por qué: es corta" in oficina.bus.de_tipo("chat")[-2]["texto"]
+    assert "Sin usar" not in oficina.bus.de_tipo("chat")[-2]["texto"]
+
+
+def test_si_el_modelo_pedido_no_esta_no_se_le_cuelga_el_motivo_a_otro():
+    oficina, _ = encargo("manual", ["local"], tarea("a", modelo="gemini", por_que="es de otro proveedor"))
+    reparto = oficina.bus.de_tipo("chat")[-2]["texto"]
+    assert "Rol a (local)" in reparto and "«gemini», que no está en el equipo" in reparto
+    assert "es de otro proveedor" not in reparto
+
+
+@pytest.mark.parametrize(("dado", "dicho"), [
+    ({"gemini": "sin precio", "jefe": ""}, "Sin usar: gemini: sin precio"), (["gemini:", "sin precio"], "Sin usar: gemini: sin precio"),
+    (7, None), (None, None)])
+def test_los_motivos_con_tipos_raros_no_rompen_el_reparto(dado, dicho):
+    oficina, _ = encargo("automatico", None, tarea("a", modelo="local", por_que=dado), sin_usar=dado)
+    reparto = oficina.bus.de_tipo("chat")[-2]["texto"]
+    assert modelos_usados(oficina) == ["local"]
+    assert reparto.endswith(dicho) if dicho else ("Sin usar" not in reparto and "Por qué" not in reparto)
+
+
+def test_caben_varios_proveedores_cada_uno_con_su_clave(tmp_path):
+    r = Registro(tmp_path / "modelos.toml", LlaveroDeMentira(), fabrica_de_mentira)
+    grok = {**GEMINI, "nombre": "grok", "url": "https://otro.invalid/v1", "clave_env": "CLAVE_GROK"}
+    r.guardar({**CLAUDE, "capataz": True}, "clave-a")
+    r.guardar(GEMINI, "clave-b")
+    r.guardar(grok, "clave-c")
+    r.guardar({**CLAUDE, "nombre": "sonnet", "modelo": "claude-sonnet-5-6"})   # el segundo del proveedor, sin repetirla
+    r.poner_reparto("automatico")
+    modelos, jefe = Registro(r.ruta, r.claves, fabrica_de_mentira).modelos()
+    assert jefe == "opus" and r.equipo() == ["opus", "gemini", "grok", "sonnet"]
+    assert {n: m.clave for n, m in modelos.items()} == {
+        "opus": "clave-a", "gemini": "clave-b", "grok": "clave-c", "sonnet": "clave-a"}
 
 
 # --- el panel --------------------------------------------------------------------------------------------------------

@@ -27,6 +27,7 @@ function ponerPanel(datos) {
   capatazModelo = datos.capataz || "demo";
   $("reparto").hidden = !datos.reparto || !datos.modelos.length;
   for (const r of document.getElementsByName("reparto")) r.checked = r.value === datos.reparto;
+  pintarProveedores();
   pintarLista();
   pintarClave();
 }
@@ -41,11 +42,39 @@ function proveedorDe(entrada) {
   return igual ? igual.id : "otro";
 }
 
+// Los proveedores, para que se vea que caben varios a la vez: si tienen clave, qué modelos hay de cada uno y añadir otro.
+function pintarProveedores() {
+  $("lista-proveedores").replaceChildren(...panel.proveedores.map((p) => {
+    const suyos = panel.modelos.filter((m) => proveedorDe(m) === p.id);
+    const conClave = Boolean(p.clave_env && panel.claves[variableDelProveedor(p)]);
+    const li = document.createElement("li");
+    const datos = document.createElement("div");
+    const quien = document.createElement("span");
+    quien.className = "quien";
+    quien.textContent = p.nombre;
+    if (p.clave_env) quien.append(marca(conClave ? "clave puesta" : "sin clave", conClave ? "jefe" : ""));
+    datos.append(quien, linea(suyos.length ? `En la oficina: ${suyos.map((m) => m.nombre).join(", ")}` : "Ningún modelo todavía"));
+    li.append(datos, boton(p.clave_env && !conClave ? "Poner clave y modelo" : "Añadir modelo", () => {
+      vaciar(p.id);
+      $("form-modelo").scrollIntoView({ block: "start" });
+      $(p.clave_env && !conClave ? "m-clave" : p.url || p.tipo === "claude" ? "m-modelo" : "m-url").focus();
+    }));
+    return li;
+  }));
+}
+
+// La variable de la clave de un proveedor: la suya o, si está vacía, la que ya usa alguno de sus modelos.
+function variableDelProveedor(p) {
+  if (panel.claves[p.clave_env]) return p.clave_env;
+  const otro = panel.modelos.find((m) => proveedorDe(m) === p.id && panel.claves[m.clave_env]);
+  return otro ? otro.clave_env : p.clave_env;
+}
+
 // En qué variable va la clave: la de la entrada que se edita, la del proveedor o una con el nombre del modelo.
 function variableDeClave() {
   if (editando && editando.clave_env) return editando.clave_env;
   const p = proveedor();
-  if (p.clave_env) return p.clave_env;
+  if (p.clave_env) return variableDelProveedor(p);
   const nombre = $("m-nombre").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "_");
   return $("m-clave").value && nombre ? `CAPATAZ_CLAVE_${nombre}` : "";
 }
@@ -68,6 +97,7 @@ function pintarProveedor() {
   $("m-url").required = p.tipo !== "claude";
   if (p.url || p.tipo === "claude") $("m-url").value = p.url;
   $("m-modelos-lista").replaceChildren();
+  $("m-modelo").placeholder = "Identificador del modelo en ese proveedor";
   pintarClave();
 }
 
@@ -87,7 +117,8 @@ function pintarLista() {
     if (m.problema) quien.append(marca("fuera de la oficina", ""));
     const precio = m.precio_entrada || m.precio_salida
       ? `${m.precio_entrada} $ entrada y ${m.precio_salida} $ salida por millón` : "sin precio, su gasto no se suma";
-    datos.append(quien, linea(`${m.modelo} · ${m.tipo === "claude" ? "Claude (SDK oficial)" : m.url}`),
+    const suyo = panel.proveedores.find((p) => p.id === proveedorDe(m));
+    datos.append(quien, linea(`${m.modelo} · ${suyo && suyo.id !== "otro" ? suyo.nombre : m.url}`),
                  linea(`${m.para || "uso general"} · ${precio}`));
     if (panel.reparto === "manual" && !m.problema) datos.append(casillaEquipo(m));
     const acciones = document.createElement("div");
@@ -183,9 +214,10 @@ function hacerCapataz(nombre) {
   return accion(() => pedir(`api/modelos/${encodeURIComponent(nombre)}/capataz`));
 }
 
-function vaciar() {
+function vaciar(id) {                // deja el formulario limpio para añadir, con ese proveedor si se dice
   editando = null;
   $("form-modelo").reset();
+  if (id) $("m-proveedor").value = id;
   $("form-titulo").textContent = "Añadir un modelo";
   errorDelPanel("");
   pintarProveedor();
@@ -208,7 +240,9 @@ function editar(m) {
   $("m-modelo").focus();
 }
 
-$("m-proveedor").addEventListener("change", () => { editando = null; pintarProveedor(); });
+// Otro proveedor es otro modelo: se limpia todo, también la clave, que es de quien es. Si se quedara el nombre del
+// anterior, al guardar se sustituiría ese modelo en vez de añadir uno.
+$("m-proveedor").addEventListener("change", () => vaciar($("m-proveedor").value));
 for (const r of document.getElementsByName("reparto")) {
   r.addEventListener("change", async () => {
     if (!await accion(() => pedir("api/reparto", { reparto: r.value }))) {
@@ -218,7 +252,7 @@ for (const r of document.getElementsByName("reparto")) {
 }
 $("m-clave").addEventListener("input", pintarClave);
 $("m-nombre").addEventListener("input", pintarClave);
-$("m-vaciar").addEventListener("click", vaciar);
+$("m-vaciar").addEventListener("click", () => vaciar());
 
 // Al elegir un modelo: precio conocido y un nombre para la oficina, si no los ha puesto ya la persona.
 $("m-modelo").addEventListener("change", () => {
@@ -252,6 +286,11 @@ $("form-modelo").addEventListener("submit", async (e) => {
   e.preventDefault();
   const p = proveedor();
   const nombre = $("m-nombre").value.trim();
+  if (nombre !== (editando && editando.nombre) && panel.modelos.some((m) => m.nombre === nombre)) {
+    errorDelPanel(`Ya hay un modelo que se llama «${nombre}». Pon otro nombre a este o, para cambiar aquel, pulsa su botón «Cambiar».`);
+    $("m-nombre").focus();
+    return;
+  }
   const ficha = {
     nombre, tipo: p.tipo, url: p.tipo === "claude" ? "" : $("m-url").value.trim(), modelo: $("m-modelo").value.trim(),
     clave_env: variableDeClave(), para: $("m-para").value.trim(),
@@ -266,7 +305,7 @@ $("form-modelo").addEventListener("submit", async (e) => {
   if (guardado && anterior) await accion(() => pedir(`api/modelos/${encodeURIComponent(anterior)}`, null, "DELETE"));
   $("m-guardar").disabled = false;
   if (!guardado) return;
-  vaciar();
+  vaciar(p.id);                      // el siguiente suele ser del mismo proveedor, y su clave ya está
   probar(nombre);
 });
 

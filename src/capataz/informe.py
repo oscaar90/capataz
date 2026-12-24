@@ -51,18 +51,6 @@ def _dinero(d: float) -> str:
     return (f"{d:.2f}" if d >= 1 else f"{d:.3f}").replace(".", ",") + " $"
 
 
-def _entregas_finales(exp: Expediente) -> list[Entrega]:
-    """Lo que queda al final del encargo: las entregas buenas que ninguna ronda posterior ha sustituido.
-
-    Que otra tarea de la misma ronda la use (una revisión, por ejemplo) no la sustituye, y una corrección que ha
-    fallado o no ha llegado a entregarse tampoco.
-    """
-    todas = [e for r in exp.rondas for e in r.entregas]
-    ronda_de = {e.tarea.id: e.tarea.ronda for e in todas}
-    sustituidas = {d for e in todas if e.ok for d in e.tarea.depende_de if ronda_de.get(d, 0) < e.tarea.ronda}
-    return [e for e in todas if e.ok and e.tarea.id not in sustituidas]
-
-
 def _color_modelos(exp: Expediente) -> dict[str, str]:
     nombres: list[str] = []
     for ll in exp.llamadas:
@@ -147,6 +135,8 @@ def _organizacion(exp: Expediente, colores: dict[str, str]) -> str:
                 f'<header><span class="id">{_e(t.id)}</span><b>{_e(t.rol)}</b>'
                 f'<span class="chip" style="--c:{colores.get(t.modelo, "#888")}">{_e(t.modelo)}</span></header>'
                 f'<h4>{_e(t.titulo)}</h4><p class="deps">Depende de: {deps}</p>'
+                f'{f"<p class=nota>Sustituye a: {_e(", ".join(t.sustituye))}</p>" if t.sustituye else ""}'
+                f'{f"<p class=nota>Por qué {_e(t.modelo)}: {_e(t.por_que)}</p>" if t.por_que else ""}'
                 f'{"<p class=nota>Ve las capturas de la web</p>" if t.capturas else ""}'
                 f'<p class="nota">{_e(estado)}{_e(tiempo)} · <a href="#entrega-{_e(t.id)}">ver entrega</a></p>'
                 f'<details><summary>Instrucciones del capataz</summary><pre>{_e(t.instrucciones)}</pre></details>'
@@ -156,6 +146,7 @@ def _organizacion(exp: Expediente, colores: dict[str, str]) -> str:
             f'<section class="ronda"><h3>Ronda {r.n} · {_e(r.motivo)}{estado}</h3>'
             f'<p class="nota">{_hora(r.inicio)} – {_hora(r.fin)} · {_duracion((r.fin or r.inicio) - r.inicio)} · '
             f'{len(r.tareas)} tarea{"s" if len(r.tareas) != 1 else ""}</p>'
+            f'{f"<p class=nota>Modelos sin usar: {_e(r.sin_usar)}</p>" if r.sin_usar else ""}'
             f'<details><summary>Encargo afinado por el capataz</summary><pre>{_e(r.resumen)}</pre></details>'
             f'<div class="tareas">{"".join(tarjetas) or "<p class=nota>Sin tareas.</p>"}</div></section>')
     return "".join(bloques)
@@ -296,7 +287,7 @@ def generar(exp: Expediente) -> str:
     fin = exp.fin or max([exp.inicio, *(ll.fin for ll in exp.llamadas)])
     ultima = next((r for r in reversed(exp.rondas) if r.parte), None)
     estado = exp.estado
-    finales = _entregas_finales(exp)
+    finales = exp.entregas_vigentes()
     todas = [e for r in exp.rondas for e in r.entregas]
     n_pend = len(ultima.pendientes) if ultima else 0
     kpis = [("Estado", estado), ("Duración", _duracion(fin - exp.inicio)), ("Rondas", str(len(exp.rondas))),

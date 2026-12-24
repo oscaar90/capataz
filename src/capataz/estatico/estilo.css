@@ -166,6 +166,16 @@ dialog h3 { font-size: 15px; margin: 0 0 10px; }
 #reparto { border: 1px solid var(--linea); border-radius: 10px; margin: 12px 0 10px; padding: 8px 12px 10px; }
 #reparto legend { font-size: 13px; color: var(--tenue); padding: 0 6px; }
 #reparto label { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 3px 0; cursor: pointer; }
+#panel-modelos h3 { margin: 16px 0 4px; }
+#panel-modelos h3 + .dato { margin: 0; }
+#lista-proveedores { list-style: none; margin: 6px 0 0; padding: 0; }
+#lista-proveedores li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-bottom: 1px solid var(--linea); padding: 7px 0;
+}
+#lista-proveedores .quien { font-weight: 600; font-size: 14px; }
+#lista-proveedores .dato { overflow-wrap: anywhere; }
+#lista-proveedores button { padding: 2px 10px; font-size: 13px; white-space: nowrap; }
 #lista-modelos .en-equipo { display: inline-flex; margin-top: 4px; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 #lista-modelos { list-style: none; margin: 10px 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 #lista-modelos li {

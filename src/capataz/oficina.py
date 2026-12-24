@@ -97,17 +97,21 @@ Modelos disponibles (elige para cada tarea el que mejor encaje):
 {reparto}{previas}
 {capturas}
 Contesta solo con un objeto JSON, sin texto alrededor:
-{{"tareas": [{{"id": "t1", "titulo": "...", "rol": "...", "modelo": "...", "instrucciones": "...", "depende_de": [],
-"capturas": false}}]}}
-«rol» es el oficio del trabajador en una o dos palabras. «depende_de» lista ids de tareas anteriores de la lista cuya
+{{"tareas": [{{"id": "t1", "titulo": "...", "rol": "...", "modelo": "...", "por_que": "...", "instrucciones": "...",
+"depende_de": [], "capturas": false}}]{sin_usar}}}
+«rol» es el oficio del trabajador en una o dos palabras. «por_que» le dice a la persona, en una frase corta, por qué esa
+tarea va con ese modelo y no con otro de la lista. «depende_de» lista ids de tareas anteriores de la lista cuya
 entrega necesita; déjalo vacío si puede empezar ya."""
 
 REPARTO_AUTOMATICO = """
 La persona te deja decidir el equipo: cuántos agentes pones (uno por tarea) y con qué modelo va cada uno. Pon los que el
 encargo necesite, ni uno más por rellenar; puedes repetir modelo y dejar modelos sin usar. Puedes elegir con libertad
 entre todos esos modelos; en «modelo» pon el nombre que va al principio de su línea. Reparte según lo que pida cada
-tarea: el más capaz para lo difícil y uno barato para lo sencillo. Si una tarea revisa el trabajo de otra, dásela a un
-modelo distinto del que lo ha escrito, mejor si es de otro proveedor.
+tarea: el más capaz para lo difícil y uno barato para lo sencillo. No des preferencia a los modelos de tu propio
+proveedor. Si una tarea revisa el trabajo de otra, dásela a un modelo distinto del que lo ha escrito, mejor si es de otro
+proveedor.
+En «sin_usar» di a la persona, con una frase por modelo, por qué dejas fuera a cada modelo de la lista que no uses. Di el
+motivo de verdad, también si es que le falta el precio o no se sabe para qué sirve. Si los usas todos, déjalo vacío.
 """
 
 CAPTURAS_PLANIFICAR = """
@@ -119,7 +123,9 @@ encarece la llamada. Dile al trabajador qué tiene que mirar en ellas.
 PREVIAS_PLANIFICAR = """
 Entregas ya hechas en rondas anteriores de este encargo. Si una tarea parte de una de ellas (para corregirla, recortarla
 o completarla), pon su id en «depende_de» y el trabajador la recibirá entera. Rehaz solo lo que haya que cambiar y pide
-que la entrega nueva salga completa, lista para sustituir a la anterior:
+que la entrega nueva salga completa, lista para sustituir a la anterior.
+Añade a cada tarea «sustituye»: la lista de ids de las entregas anteriores que la nueva reemplaza. Si solo las lee, para
+revisarlas o tomar datos, no las pongas ahí. Lo que ninguna tarea sustituya sigue valiendo tal como está:
 {lista}
 """
 
@@ -179,6 +185,8 @@ class Tarea:
     depende_de: list[str] = field(default_factory=list)
     ronda: int = 1
     capturas: bool = False
+    por_que: str = ""   # por qué va con ese modelo, dicho por el capataz
+    sustituye: list[str] | None = None   # entregas de rondas anteriores que reemplaza. None: el plan no lo dice
 
 
 @dataclass
@@ -219,6 +227,7 @@ class Ronda:
     resumen: str = ""
     tareas: list[Tarea] = field(default_factory=list)
     entregas: list[Entrega] = field(default_factory=list)
+    sin_usar: str = ""   # reparto automático: por qué el capataz deja fuera a los modelos que no usa
     estado: str = ""
     parte: str = ""
     pendientes: list[dict] = field(default_factory=list)
@@ -252,6 +261,23 @@ class Expediente:
         """Las entregas buenas de todas las rondas, por id de tarea."""
         return {e.tarea.id: e for r in self.rondas for e in r.entregas if e.ok}
 
+    def entregas_vigentes(self) -> list[Entrega]:
+        """Las entregas buenas que ninguna ronda posterior ha sustituido: lo que vale ahora mismo del encargo.
+
+        Leer una entrega no es sustituirla: una revisión lee muchas y no reemplaza ninguna. Manda lo que dice el plan y, si
+        no dice nada, solo se da por sustituida la que es la única entrega anterior de la que parte una tarea. Una
+        corrección que ha fallado no sustituye nada.
+        """
+        buenas = self.entregas_hechas()
+        sustituidas: set[str] = set()
+        for e in buenas.values():
+            anteriores = [d for d in e.tarea.depende_de if d in buenas and buenas[d].tarea.ronda < e.tarea.ronda]
+            if e.tarea.sustituye is not None:
+                sustituidas.update(e.tarea.sustituye)
+            elif len(anteriores) == 1:
+                sustituidas.update(anteriores)
+        return [e for id_, e in buenas.items() if id_ not in sustituidas]
+
     @property
     def estado(self) -> str:
         """El del último parte de la última petición. Sin parte, la petición no llegó al final: cortado."""
@@ -280,6 +306,14 @@ def _lista(valor) -> list:
     if isinstance(valor, str):
         return [valor]
     return valor if isinstance(valor, list) else []
+
+
+def _frase(valor, maximo: int = 600) -> str:
+    """Una explicación de un modelo en una sola línea, venga como texto, como lista o por nombre de modelo."""
+    if isinstance(valor, dict):
+        valor = [f"{k}: {v}" for k, v in valor.items() if v]
+    texto = " ".join(" ".join(str(v) for v in _lista(valor) if v).split())
+    return texto if len(texto) <= maximo else texto[:maximo].rstrip() + "…"
 
 
 def extraer_json(texto: str) -> dict | None:
@@ -550,6 +584,7 @@ class Oficina:
             bloque_capturas = CAPTURAS_PLANIFICAR.format(n=len(capturas), vistas=vistas)
         sistema = SISTEMA_PLANIFICAR.format(max_tareas=self.topes.tareas, modelos=catalogo, limites=LIMITES,
                                             reparto=REPARTO_AUTOMATICO if automatico else "",
+                                            sin_usar=', "sin_usar": "..."' if automatico else "",
                                             previas=bloque_previas, capturas=bloque_capturas)
         contenido = self._contenido(self._con_adjuntos(ronda.resumen, adjuntos), self.jefe, capturas)
         r = await self._llamar(self.jefe, sistema, [{"role": "user", "content": contenido}])
@@ -557,8 +592,12 @@ class Oficina:
         for t in tareas:
             self.bus.publicar("agente", id=t.id, nombre=t.rol, titulo=t.titulo, modelo=t.modelo,
                               depende_de=t.depende_de, ronda=t.ronda)
-        lista = "\n".join(f"{i}. {t.rol} ({t.modelo}): {t.titulo}" for i, t in enumerate(tareas, 1))
-        self._chat(CAPATAZ, f"Lo reparto así.\n{lista}")
+        if automatico:
+            ronda.sin_usar = _frase((extraer_json(r.texto) or {}).get("sin_usar"))
+        lista = "\n".join(f"{i}. {t.rol} ({t.modelo}): {t.titulo}" + (f"\n    Por qué: {t.por_que}" if t.por_que else "")
+                         for i, t in enumerate(tareas, 1))
+        fuera = f"\nSin usar: {ronda.sin_usar}" if ronda.sin_usar else ""
+        self._chat(CAPATAZ, f"Lo reparto así.\n{lista}{fuera}")
         return tareas
 
     @staticmethod
@@ -595,6 +634,9 @@ class Oficina:
             if id_ in usados or id_ == CAPATAZ or id_ in previas:
                 id_ = f"{prefijo}t{n}-{len(tareas) + 1}"
             modelo = str(bruta.get("modelo") or "")
+            por_que = _frase(bruta.get("por_que"), 300)
+            if modelo not in self.equipo:   # su motivo hablaba de otro modelo: no se le cuelga a este
+                por_que = f"el plan pedía «{modelo}», que no está en el equipo" if modelo else ""
             dependencias = bruta.get("depende_de") if isinstance(bruta.get("depende_de"), list) else []
             # Solo se admite depender de tareas anteriores de la lista o de entregas ya hechas: así no hay ciclos.
             depende = []
@@ -602,6 +644,10 @@ class Oficina:
                 destino = ids.get(d) or (d if d in previas else "")
                 if destino and destino not in depende:
                     depende.append(destino)
+            sustituye = None
+            if previas and "sustituye" in bruta:
+                sustituye = [d for d in dict.fromkeys(map(str, _lista(bruta["sustituye"]))) if d in previas]
+                depende += [d for d in sustituye if d not in depende]   # para rehacerla tiene que verla
             tareas.append(Tarea(
                 id=id_,
                 titulo=str(bruta.get("titulo") or f"Tarea {n}"),
@@ -611,6 +657,8 @@ class Oficina:
                 depende_de=depende,
                 ronda=n_ronda,
                 capturas=bruta.get("capturas") is True,
+                por_que=por_que,
+                sustituye=sustituye,
             ))
             ids.setdefault(propio, id_)   # con ids repetidos, depender de él es depender del primero
             usados.add(id_)
@@ -678,6 +726,12 @@ class Oficina:
         for e in ronda.entregas:
             estado = "entregada" if e.ok else "fallida"
             partes.append(f"Tarea «{e.tarea.titulo}» ({e.tarea.rol}, {estado}):\n{_recortar(e.texto)}")
+        intactas = [e for e in self.actual.entregas_vigentes() if e.tarea.ronda < ronda.n]
+        if intactas:   # sin ellas daría por bueno el conjunto habiendo visto solo lo que se ha tocado
+            partes.append("Entregas de rondas anteriores que siguen valiendo y que esta ronda no ha sustituido. Coteja con "
+                          "ellas las nuevas y ten en cuenta todas en el parte:")
+            partes += [f"Entrega «{e.tarea.titulo}» ({e.tarea.rol}, ronda {e.tarea.ronda}):\n{_recortar(e.texto)}"
+                       for e in intactas]
         con_capturas = self.actual.capturas if any(t.capturas for t in ronda.tareas) else []
         r = await self._llamar(self.jefe, SISTEMA_REVISAR_CORRECCION if correccion else SISTEMA_REVISAR,
                                [{"role": "user", "content": self._contenido("\n\n".join(partes), self.jefe,

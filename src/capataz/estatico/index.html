@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capataz</title>
-<link rel="stylesheet" href="estilo.css?v=20261223-2">
+<link rel="stylesheet" href="estilo.css?v=20261223-3">
 </head>
 <body>
 <main>
@@ -93,8 +93,13 @@
       <span><b>Manual.</b> Tú marcas qué modelos trabajan y el capataz reparte solo entre ellos.</span></label>
     <label><input type="radio" name="reparto" value="automatico">
       <span><b>Automático.</b> Tú eliges solo el capataz. Él decide cuántos agentes pone, hasta 6, y con qué modelo va cada
-        uno, entre todos los que tengan su clave puesta.</span></label>
+        uno, entre todos los que hayas añadido, sean del proveedor que sean.</span></label>
   </fieldset>
+  <h3>Proveedores</h3>
+  <p class="dato">Puedes tener varios a la vez. La clave de cada uno se pone una sola vez y vale para todos sus modelos.</p>
+  <ul id="lista-proveedores"></ul>
+
+  <h3>Modelos en la oficina</h3>
   <p id="modelos-aviso" class="dato"></p>
   <ul id="lista-modelos"></ul>
 
@@ -142,7 +147,7 @@
     <p id="m-error" class="error" role="alert" hidden></p>
   </form>
 </dialog>
-<script src="oficina.js?v=20261223-2"></script>
-<script src="modelos.js?v=20261223-2"></script>
+<script src="oficina.js?v=20261223-3"></script>
+<script src="modelos.js?v=20261223-3"></script>
 </body>
 </html>

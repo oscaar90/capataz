@@ -190,6 +190,78 @@ def test_una_correccion_fallida_no_esconde_la_entrega_buena():
     asyncio.run(prueba())
 
 
+def dos_rondas(*correccion: dict, trabajar="hecho") -> tuple[Oficina, str]:
+    """Web, precios y WhatsApp con su revisión, y una corrección. Devuelve lo que recibió el capataz en el último parte."""
+    async def prueba():
+        planes = iter([plan(tarea("web"), tarea("precios"), tarea("wasap"), tarea("revision", ["web", "precios", "wasap"])),
+                       plan(*correccion)])
+        partes = iter([revision("Falta algo.", ("equipo", "Endurecer el aviso"), estado="a medias"), revision()])
+        modelo = ModeloGuion(afinar=LISTO, planificar=lambda s, m: next(planes), revisar=lambda s, m: next(partes),
+                             trabajar=trabajar)
+        oficina = Oficina({"guion": modelo}, "guion")
+        oficina.recibir("Encargo.")
+        await oficina.esperar()
+        assert len(oficina.actual.rondas) == 2
+        return oficina, [m for f, _, m in modelo.llamadas if f == "revisar"][-1][0]["content"]
+
+    return asyncio.run(prueba())
+
+
+CORRIGE = tarea("c1", ["wasap"], sustituye=["wasap"])
+REVISA = tarea("c2", ["web", "precios", "revision", "c1"], sustituye=["revision"])
+
+
+def vigentes(oficina: Oficina) -> list[str]:
+    return [e.tarea.id for e in oficina.actual.entregas_vigentes()]
+
+
+def test_leer_una_entrega_no_la_sustituye():
+    oficina, _ = dos_rondas(CORRIGE, REVISA)
+    assert vigentes(oficina) == ["web", "precios", "r2-c1", "r2-c2"]
+    final = final_del_informe(oficina)
+    assert 'id="entrega-web"' in final and 'id="entrega-precios"' in final and 'id="entrega-wasap"' not in final
+
+
+def test_tras_corregir_el_capataz_ve_tambien_lo_que_no_se_ha_tocado():
+    _, visto = dos_rondas(CORRIGE, REVISA)
+    nuevas, intactas = visto.split("Entregas de rondas anteriores que siguen valiendo")
+    assert "Tarea «Tarea c1»" in nuevas and "Tarea «Tarea c2»" in nuevas
+    assert "Entrega «Tarea web»" in intactas and "Entrega «Tarea precios»" in intactas
+    assert "Tarea wasap" not in intactas and "Tarea revision" not in intactas
+
+
+def test_si_la_correccion_falla_el_capataz_ve_la_entrega_que_sigue_valiendo():
+    oficina, visto = dos_rondas(CORRIGE, trabajar=lambda s, m: ErrorModelo("guion devolvió 529.") if "Rol c1" in s else "hecho")
+    assert "(Rol c1, fallida)" in visto and "Entrega «Tarea wasap»" in visto
+    assert "wasap" in vigentes(oficina)
+
+
+def test_si_el_plan_no_dice_que_sustituye_no_se_pierde_ninguna_entrega_leida_en_grupo():
+    sin_decir = [{k: v for k, v in t.items() if k != "sustituye"} for t in (CORRIGE, REVISA)]
+    oficina, _ = dos_rondas(*sin_decir)
+    assert vigentes(oficina) == ["web", "precios", "revision", "r2-c1", "r2-c2"]     # c1 parte solo de wasap: la sustituye
+
+
+def test_sustituir_da_la_entrega_a_quien_la_rehace_y_no_admite_ids_inventados():
+    oficina, _ = dos_rondas(tarea("c1", sustituye=["wasap", "no-existe", "c1"]), tarea("c2", ["precios"], sustituye=7))
+    c1, c2 = oficina.actual.rondas[1].tareas
+    assert (c1.sustituye, c1.depende_de) == (["wasap"], ["wasap"])
+    assert (c2.sustituye, c2.depende_de) == ([], ["precios"])
+    assert vigentes(oficina) == ["web", "precios", "revision", "r2-c1", "r2-c2"]
+
+
+def test_en_la_primera_ronda_no_hay_entregas_anteriores_que_ensenar():
+    async def prueba():
+        modelo = ModeloGuion(afinar=LISTO, planificar=plan(tarea("a", sustituye=["a"])), revisar=revision())
+        oficina = Oficina({"guion": modelo}, "guion")
+        oficina.recibir("Encargo.")
+        await oficina.esperar()
+        assert vigentes(oficina) == ["a"]
+        assert "rondas anteriores" not in modelo.llamadas[-1][2][0]["content"]
+
+    asyncio.run(prueba())
+
+
 def test_el_estado_es_el_de_la_ultima_peticion():
     async def prueba():
         async def lento(sistema, mensajes):
